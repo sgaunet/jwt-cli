@@ -2,6 +2,8 @@ package cryptojwt
 
 import (
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
@@ -13,19 +15,19 @@ import (
 type esjwtEncoderWithPrivateKeyFile struct {
 	encoder        encoder
 	privateKeyFile string
-	method         jwt.SigningMethod
+	method         *jwt.SigningMethodECDSA
 }
 
 type esjwtDecoderWithPrivateKeyFile struct {
 	decoder        decoder
 	privateKeyFile string
-	method         jwt.SigningMethod
+	method         *jwt.SigningMethodECDSA
 }
 
 type esjwtDecoderWithPublicKeyFile struct {
 	decoder       decoder
 	publicKeyFile string
-	method        jwt.SigningMethod
+	method        *jwt.SigningMethodECDSA
 }
 
 // NewES256Encoder creates a new ECDSA-SHA256 JWT encoder with a private key file.
@@ -166,7 +168,56 @@ func NewES512DecoderWithPublicKeyFileAndValidation(publicKeyFile string, validat
 	}
 }
 
-func readECDSAPrivateKey(privateKeyFile string) (crypto.PrivateKey, crypto.PublicKey, error) {
+// PEM block types accepted for an ECDSA private key.
+const (
+	pemTypeECPrivateKey = "EC PRIVATE KEY" // SEC 1
+	pemTypePrivateKey   = "PRIVATE KEY"    // PKCS#8
+)
+
+// checkCurve rejects a key on a curve other than the one method mandates.
+//
+// golang-jwt makes this comparison when signing but not when verifying. Left to
+// it, a token signed with a P-224 key verifies as ES256, and a key on any other
+// curve is reported as a bad token signature rather than as the wrong key.
+func checkCurve(curve elliptic.Curve, method *jwt.SigningMethodECDSA) error {
+	if curve.Params().BitSize != method.CurveBits {
+		return fmt.Errorf("%w: %s requires a NIST P-%d key, got %s",
+			ErrInvalidKey, method.Alg(), method.CurveBits, curve.Params().Name)
+	}
+	return nil
+}
+
+// parseECDSAPrivateKeyPEM parses an ECDSA private key from either PEM encoding
+// OpenSSL emits: SEC 1, from "openssl ecparam" and "openssl ec", or PKCS#8, from
+// "openssl genpkey" and "openssl pkey".
+func parseECDSAPrivateKeyPEM(block *pem.Block) (*ecdsa.PrivateKey, error) {
+	switch block.Type {
+	case pemTypeECPrivateKey:
+		privateKey, err := x509.ParseECPrivateKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: error parsing EC private key: %w", ErrInvalidKey, err)
+		}
+		return privateKey, nil
+	case pemTypePrivateKey:
+		parsedKey, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: error parsing EC private key: %w", ErrInvalidKey, err)
+		}
+		// Unlike SEC 1, a PKCS#8 block type does not name the key's algorithm.
+		privateKey, ok := parsedKey.(*ecdsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("%w: wrong type of key - expected an ECDSA key, got %T", ErrInvalidKey, parsedKey)
+		}
+		return privateKey, nil
+	default:
+		return nil, fmt.Errorf("%w: wrong type of key - expected %s or %s, got %s",
+			ErrInvalidKey, pemTypeECPrivateKey, pemTypePrivateKey, block.Type)
+	}
+}
+
+func readECDSAPrivateKey(
+	privateKeyFile string, method *jwt.SigningMethodECDSA,
+) (crypto.PrivateKey, crypto.PublicKey, error) {
 	contentKeyFile, err := keyfile.Read(privateKeyFile)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: error reading private key file: %w", ErrInvalidKey, err)
@@ -181,19 +232,19 @@ func readECDSAPrivateKey(privateKeyFile string) (crypto.PrivateKey, crypto.Publi
 	if block == nil {
 		return nil, nil, fmt.Errorf("%w: unable to load key: PEM block is nil", ErrInvalidKey)
 	}
-	if block.Type != "EC PRIVATE KEY" {
-		return nil, nil, fmt.Errorf("%w: wrong type of key - expected EC PRIVATE KEY, got %s", ErrInvalidKey, block.Type)
-	}
-	privateKey, err := x509.ParseECPrivateKey(block.Bytes)
+	privateKey, err := parseECDSAPrivateKeyPEM(block)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: error parsing EC private key: %w", ErrInvalidKey, err)
+		return nil, nil, err
+	}
+	if err := checkCurve(privateKey.Curve, method); err != nil {
+		return nil, nil, err
 	}
 	publicKey := privateKey.Public()
 	return privateKey, publicKey, nil
 }
 
 func (j *esjwtEncoderWithPrivateKeyFile) Encode(payload string) (string, error) {
-	privateKey, _, err := readECDSAPrivateKey(j.privateKeyFile)
+	privateKey, _, err := readECDSAPrivateKey(j.privateKeyFile, j.method)
 	if err != nil {
 		return "", err
 	}
@@ -201,7 +252,7 @@ func (j *esjwtEncoderWithPrivateKeyFile) Encode(payload string) (string, error) 
 }
 
 func (j *esjwtDecoderWithPrivateKeyFile) Decode(token string) (string, error) {
-	_, publicKey, err := readECDSAPrivateKey(j.privateKeyFile)
+	_, publicKey, err := readECDSAPrivateKey(j.privateKeyFile, j.method)
 	if err != nil {
 		return "", err
 	}
@@ -219,6 +270,9 @@ func (j *esjwtDecoderWithPublicKeyFile) Decode(token string) (string, error) {
 	key, err := jwt.ParseECPublicKeyFromPEM(publicKey)
 	if err != nil {
 		return "", fmt.Errorf("%w: error parsing EC public key: %w", ErrInvalidKey, err)
+	}
+	if err := checkCurve(key.Curve, j.method); err != nil {
+		return "", err
 	}
 	return j.decoder.DecodeJWT(key, j.method, token)
 }

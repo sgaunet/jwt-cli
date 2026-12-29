@@ -20,6 +20,12 @@ const (
 	pemTypeECPrivateKey = "EC PRIVATE KEY" // SEC 1
 )
 
+// Sizes of the raw P-384 key forms.
+const (
+	rawP384PrivateKeySize = 48 // big-endian scalar
+	rawP384PublicKeySize  = 49 // SEC 1 compressed point
+)
+
 // Key roles, used to build precise "failed to read ... key file" messages.
 const (
 	privateKeyRole = "private"
@@ -136,7 +142,8 @@ func loadEd25519PublicKey(file string) (ed25519.PublicKey, error) {
 // block produced by "openssl genpkey".
 //
 // When the file is not PEM encoded, the parsed key is nil and the raw file
-// bytes are returned so the caller can fall back to raw key material.
+// bytes are returned, checked by checkRawP384PrivateKey, so the caller can fall
+// back to raw key material.
 func loadECDSAP384PrivateKey(file string) (*ecdsa.PrivateKey, []byte, error) {
 	keyBytes, err := readKeyFile(file, privateKeyRole)
 	if err != nil {
@@ -148,6 +155,9 @@ func loadECDSAP384PrivateKey(file string) (*ecdsa.PrivateKey, []byte, error) {
 		return nil, nil, err
 	}
 	if block == nil {
+		if err := checkRawP384PrivateKey(keyBytes); err != nil {
+			return nil, nil, err
+		}
 		return nil, keyBytes, nil
 	}
 
@@ -191,7 +201,8 @@ func parseECDSAPrivateKeyPEM(block *pem.Block) (*ecdsa.PrivateKey, error) {
 // tokens.
 //
 // When the file is not PEM encoded, the parsed key is nil and the raw file
-// bytes are returned so the caller can fall back to raw key material.
+// bytes are returned, checked by checkRawP384PublicKey, so the caller can fall
+// back to raw key material.
 func loadECDSAP384PublicKey(file string) (*ecdsa.PublicKey, []byte, error) {
 	keyBytes, err := readKeyFile(file, publicKeyRole)
 	if err != nil {
@@ -203,6 +214,9 @@ func loadECDSAP384PublicKey(file string) (*ecdsa.PublicKey, []byte, error) {
 		return nil, nil, err
 	}
 	if block == nil {
+		if err := checkRawP384PublicKey(keyBytes); err != nil {
+			return nil, nil, err
+		}
 		return nil, keyBytes, nil
 	}
 
@@ -222,6 +236,39 @@ func loadECDSAP384PublicKey(file string) (*ecdsa.PublicKey, []byte, error) {
 		return nil, nil, errWrongCurve(publicKey.Curve)
 	}
 	return publicKey, nil, nil
+}
+
+// checkRawP384PrivateKey rejects raw bytes that are not a P-384 private scalar.
+//
+// go-paseto checks the length only, and crypto/ecdsa panics on a scalar outside
+// [1, N-1], so the range has to be checked before the bytes reach either.
+func checkRawP384PrivateKey(raw []byte) error {
+	if len(raw) != rawP384PrivateKeySize {
+		return fmt.Errorf("%w: raw P-384 private key must be %d bytes, got %d",
+			ErrInvalidKey, rawP384PrivateKeySize, len(raw))
+	}
+	// The cause is not wrapped: crypto/ecdsa words it as an invalid *public* key,
+	// and with the length already checked the range is all that can be wrong.
+	if _, err := ecdsa.ParseRawPrivateKey(elliptic.P384(), raw); err != nil {
+		return fmt.Errorf("%w: raw P-384 private key is zero or not below the curve order", ErrInvalidKey)
+	}
+	return nil
+}
+
+// checkRawP384PublicKey rejects raw bytes that are not a compressed P-384 point.
+//
+// go-paseto checks the length only: it ignores the nil point invalid input
+// decodes to, reports success, and dereferences that nil when it verifies a
+// token.
+func checkRawP384PublicKey(raw []byte) error {
+	if len(raw) != rawP384PublicKeySize {
+		return fmt.Errorf("%w: raw P-384 public key must be %d bytes, got %d",
+			ErrInvalidKey, rawP384PublicKeySize, len(raw))
+	}
+	if x, _ := elliptic.UnmarshalCompressed(elliptic.P384(), raw); x == nil {
+		return fmt.Errorf("%w: raw P-384 public key is not a compressed point on the curve", ErrInvalidKey)
+	}
+	return nil
 }
 
 // errWrongCurve reports an ECDSA key on a curve other than the P-384 curve

@@ -32,12 +32,12 @@ const (
 var ErrEncrypted = errors.New("key file is password-protected")
 
 // decryptCommand names the openssl subcommand that decrypts a block of this
-// type while preserving its encoding.
+// type.
 //
-// The encoding matters as much as the decryption: "openssl pkey" always writes
-// PKCS#8, so pointing it at a SEC 1 EC key would produce a "PRIVATE KEY" block
-// that the ECDSA loader does not accept, and the advice would send an operator
-// in a circle. "openssl ec" and "openssl rsa" round-trip their own formats.
+// The output has to be a key the loaders accept, or the advice sends an operator
+// in a circle. "openssl pkey" always writes PKCS#8 and the other two may, so
+// every loader that reports ErrEncrypted must take PKCS#8 as well as its
+// family's own encoding.
 func decryptCommand(blockType string) string {
 	switch blockType {
 	case "EC PRIVATE KEY":

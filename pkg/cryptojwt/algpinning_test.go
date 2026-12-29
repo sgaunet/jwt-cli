@@ -1,7 +1,9 @@
 package cryptojwt_test
 
 import (
+	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"strings"
@@ -125,9 +127,13 @@ func TestRSAlgorithmPinning(t *testing.T) {
 }
 
 // TestESAlgorithmPinning verifies that each ECDSA decoder accepts only its own
-// algorithm. Each ECDSA algorithm is bound to a curve, so the decoder under test
-// is given the very key pair that signed the token: the algorithm pin is then the
-// only reason a cross-algorithm token can be rejected.
+// algorithm.
+//
+// Each decoder is given a key on its own curve, since one on another curve is
+// refused as an invalid key before the token is looked at. The signature of a
+// cross-algorithm token would therefore not verify either, and it is the message
+// check in assertAlgRejected that proves the pin did the rejecting.
+// TestESAlgorithmPinIsTheOnlyBarrier covers tokens whose signature does verify.
 func TestESAlgorithmPinning(t *testing.T) {
 	curves := map[string]elliptic.Curve{
 		"ES256": elliptic.P256(),
@@ -151,15 +157,18 @@ func TestESAlgorithmPinning(t *testing.T) {
 	}
 
 	algs := []string{"ES256", "ES384", "ES512"}
+	privateKeyPaths, publicKeyPaths := map[string]string{}, map[string]string{}
+	for _, alg := range algs {
+		privateKeyPaths[alg], publicKeyPaths[alg] = generateECDSAKeyPair(t, curves[alg])
+	}
 	for _, tokenAlg := range algs {
-		privateKeyPath, publicKeyPath := generateECDSAKeyPair(t, curves[tokenAlg])
-		token, err := newEncoder[tokenAlg](privateKeyPath).Encode(pinningPayload)
+		token, err := newEncoder[tokenAlg](privateKeyPaths[tokenAlg]).Encode(pinningPayload)
 		if err != nil {
 			t.Fatalf("Failed to encode %s token: %v", tokenAlg, err)
 		}
 		for _, decoderAlg := range algs {
 			t.Run(tokenAlg+" token to "+decoderAlg+" decoder with public key", func(t *testing.T) {
-				decoded, err := newPublicDecoder[decoderAlg](publicKeyPath).Decode(token)
+				decoded, err := newPublicDecoder[decoderAlg](publicKeyPaths[decoderAlg]).Decode(token)
 				if tokenAlg == decoderAlg {
 					assertDecodes(t, decoded, err)
 					return
@@ -167,7 +176,7 @@ func TestESAlgorithmPinning(t *testing.T) {
 				assertAlgRejected(t, err, tokenAlg)
 			})
 			t.Run(tokenAlg+" token to "+decoderAlg+" decoder with private key", func(t *testing.T) {
-				decoded, err := newPrivateDecoder[decoderAlg](privateKeyPath).Decode(token)
+				decoded, err := newPrivateDecoder[decoderAlg](privateKeyPaths[decoderAlg]).Decode(token)
 				if tokenAlg == decoderAlg {
 					assertDecodes(t, decoded, err)
 					return
@@ -175,6 +184,39 @@ func TestESAlgorithmPinning(t *testing.T) {
 				assertAlgRejected(t, err, tokenAlg)
 			})
 		}
+	}
+}
+
+// TestESAlgorithmPinIsTheOnlyBarrier gives a decoder a token signed by its own
+// key, on its own curve, whose header names another ECDSA algorithm. golang-jwt
+// does not compare curves when verifying, so the signature is good and nothing
+// but the algorithm pin stands between the token and acceptance.
+//
+// Only a token algorithm wider than the decoder's curve can be built: the
+// signature of a larger curve does not fit in the field of a smaller algorithm.
+func TestESAlgorithmPinIsTheOnlyBarrier(t *testing.T) {
+	tests := []struct {
+		tokenMethod *jwt.SigningMethodECDSA
+		decoderAlg  string
+		curve       elliptic.Curve
+		newDecoder  func(string) cryptojwt.Decoder
+	}{
+		{jwt.SigningMethodES384, "ES256", elliptic.P256(), cryptojwt.NewES256DecoderWithPublicKeyFile},
+		{jwt.SigningMethodES512, "ES256", elliptic.P256(), cryptojwt.NewES256DecoderWithPublicKeyFile},
+		{jwt.SigningMethodES512, "ES384", elliptic.P384(), cryptojwt.NewES384DecoderWithPublicKeyFile},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.tokenMethod.Alg()+" token to "+tt.decoderAlg+" decoder", func(t *testing.T) {
+			key, err := ecdsa.GenerateKey(tt.curve, rand.Reader)
+			if err != nil {
+				t.Fatalf("Failed to generate the key: %v", err)
+			}
+			_, publicKeyPath := writeECDSAKeyPair(t, key)
+
+			_, err = tt.newDecoder(publicKeyPath).Decode(signWithAnyCurve(t, tt.tokenMethod, key))
+			assertAlgRejected(t, err, tt.tokenMethod.Alg())
+		})
 	}
 }
 
