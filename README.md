@@ -95,6 +95,33 @@ $ jwt-cli decode hs512 --secret "myAwesomeSecret" --token "eyJhbGciOiJIUzUxMiIsI
 > time-based claims `exp`, `nbf` and `iat` unless you pass `--validate-claims`.
 > A successful decode on its own does **not** mean the token is still valid.
 
+## Supplying the HMAC secret
+
+A secret passed as `--secret "..."` is visible to other local users in `ps` and
+is written to your shell history. The `hs*` commands accept it in three other
+ways, for both `encode` and `decode`:
+
+```bash
+# From a file
+$ jwt-cli encode hs256 --secret-file secret.txt --payload '{ "email": "myemail@me.com" }'
+
+# From stdin
+$ printf '%s' "$SECRET" | jwt-cli encode hs256 --secret - --payload '{ "email": "myemail@me.com" }'
+
+# From the environment
+$ export JWT_CLI_SECRET="$SECRET"
+$ jwt-cli encode hs256 --payload '{ "email": "myemail@me.com" }'
+```
+
+`--secret` and `--secret-file` cannot be combined. `JWT_CLI_SECRET` is read only
+when neither flag is given: an explicit but empty flag, such as `--secret ""`, is
+an error rather than a fallback to the environment.
+
+One trailing newline (`\n` or `\r\n`) is stripped from a file or stdin, since
+editors and `echo` add one; every other byte is part of the secret. Both are read
+under a 1 MiB size bound. Values from `--secret` and `JWT_CLI_SECRET` are used
+exactly as given.
+
 ## JWT validation flags
 
 ### `--validate-claims`

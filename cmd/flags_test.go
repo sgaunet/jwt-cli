@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -17,6 +18,7 @@ import (
 var everyFlagName = []string{
 	flagPayload, aliasPayload,
 	flagSecret, aliasSecret,
+	flagSecretFile,
 	flagToken, aliasToken,
 	flagPrivateKey, aliasPrivateKey,
 	flagPublicKey, aliasPublicKey,
@@ -38,9 +40,9 @@ type leafFlagCase struct {
 // hsEncodeFlags and friends spell out one expected set per command family, so a
 // family's nine-or-fewer members cannot drift apart from each other.
 var (
-	hsEncodeFlags = []string{flagPayload, aliasPayload, flagSecret, aliasSecret, flagAllowWeakSecret}
+	hsEncodeFlags = []string{flagPayload, aliasPayload, flagSecret, aliasSecret, flagSecretFile, flagAllowWeakSecret}
 	hsDecodeFlags = []string{
-		flagToken, aliasToken, flagSecret, aliasSecret, flagAllowWeakSecret,
+		flagToken, aliasToken, flagSecret, aliasSecret, flagSecretFile, flagAllowWeakSecret,
 		flagValidateClaims, flagClockSkew,
 	}
 	rsEncodeFlags = []string{flagPayload, aliasPayload, flagPrivateKey, aliasPrivateKey, flagAllowWeakKey}
@@ -183,5 +185,20 @@ func TestEncodeCommandsRejectDecodeOnlyFlags(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSecretFlagUsageDocumentsArgvExposure checks that --secret help text warns
+// operators about process-list and shell-history visibility.
+func TestSecretFlagUsageDocumentsArgvExposure(t *testing.T) {
+	for _, cmd := range []*cobra.Command{encodeHS256Cmd, decodeHS256Cmd} {
+		flag := cmd.LocalFlags().Lookup(flagSecret)
+		if flag == nil {
+			t.Fatalf("%q missing --%s flag", cmd.Name(), flagSecret)
+		}
+		usage := strings.ToLower(flag.Usage)
+		if !strings.Contains(usage, "ps") || !strings.Contains(usage, "history") {
+			t.Errorf("%q --%s usage should document ps and history exposure, got: %q", cmd.Name(), flagSecret, flag.Usage)
+		}
 	}
 }

@@ -12,8 +12,12 @@ import (
 // name is written in this file and read in another; naming them once keeps a
 // typo from becoming a silently empty flag.
 const (
-	flagPayload    = "payload"
-	flagSecret     = "secret"
+	flagPayload = "payload"
+	flagSecret  = "secret"
+	//nolint:gosec // G101: a flag name, not a credential
+	flagSecretFile = "secret-file"
+	//nolint:gosec // G101: an environment variable name, not a credential
+	envHSSecret    = "JWT_CLI_SECRET"
 	flagToken      = "token"
 	flagPrivateKey = "private-key"
 	flagPublicKey  = "public-key"
@@ -44,9 +48,13 @@ const (
 	usagePrivateKeyJWT = "path to RSA/ECDSA private key file in PEM format"
 	usagePublicKeyJWT  = "path to RSA/ECDSA public key file in PEM format"
 	//nolint:gosec // G101: help text, not a credential
-	usageTokenJWT     = "JWT token to decode and verify"
-	usageSecretEncode = "HMAC secret for signing (minimum 32 bytes for HS256, 48 bytes for HS384, 64 bytes for HS512)"
-	usageSecretDecode = "HMAC secret for verification (minimum 32 bytes for HS256, 48 bytes for HS384, 64 bytes for HS512)"
+	usageTokenJWT = "JWT token to decode and verify"
+	//nolint:gosec // G101: help text, not a credential
+	usageSecretEncode = "HMAC secret for signing, or '-' to read from stdin (minimum 32 bytes for HS256, 48 bytes for HS384, 64 bytes for HS512; argv values are visible in ps and shell history, prefer --secret-file, --secret -, or JWT_CLI_SECRET)"
+	//nolint:gosec // G101: help text, not a credential
+	usageSecretDecode = "HMAC secret for verification, or '-' to read from stdin (minimum 32 bytes for HS256, 48 bytes for HS384, 64 bytes for HS512; argv values are visible in ps and shell history, prefer --secret-file, --secret -, or JWT_CLI_SECRET)"
+	//nolint:gosec // G101: help text, not a credential
+	usageSecretFile = "path to file containing the HMAC secret (a single trailing newline is stripped)"
 	//nolint:gosec // G101: help text, not a credential
 	usageAllowWeakSecret = "allow weak secrets for HMAC algorithms (for testing purposes only)"
 	usageAllowWeakKey    = "allow RSA keys below 2048 bits for RSA algorithms (for testing purposes only)"
@@ -138,6 +146,12 @@ func addSecretFlag(cmd *cobra.Command, usage string) {
 	addDeprecatedAlias(cmd, aliasSecret, "use --secret or -s instead")
 }
 
+// addSecretFileFlag registers --secret-file for reading an HMAC secret from disk.
+func addSecretFileFlag(cmd *cobra.Command) {
+	cmd.Flags().String(flagSecretFile, "", usageSecretFile)
+	_ = cmd.MarkFlagFilename(flagSecretFile)
+}
+
 // addPrivateKeyFlag registers --private-key and its deprecated --pk alias.
 func addPrivateKeyFlag(cmd *cobra.Command, usage string) {
 	cmd.Flags().String(flagPrivateKey, "", usage)
@@ -169,6 +183,7 @@ func addPasetoVersionFlag(cmd *cobra.Command) {
 func registerHSEncodeFlags(cmd *cobra.Command) {
 	addPayloadFlag(cmd, usagePayloadJWT)
 	addSecretFlag(cmd, usageSecretEncode)
+	addSecretFileFlag(cmd)
 	cmd.Flags().Bool(flagAllowWeakSecret, false, usageAllowWeakSecret)
 }
 
@@ -176,6 +191,7 @@ func registerHSEncodeFlags(cmd *cobra.Command) {
 func registerHSDecodeFlags(cmd *cobra.Command) {
 	addTokenFlag(cmd, usageTokenJWT, "jwt", "txt")
 	addSecretFlag(cmd, usageSecretDecode)
+	addSecretFileFlag(cmd)
 	cmd.Flags().Bool(flagAllowWeakSecret, false, usageAllowWeakSecret)
 	addClaimsValidationFlags(cmd, usageValidateJWT)
 }

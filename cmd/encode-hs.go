@@ -13,22 +13,14 @@ func createHSEncodeCommand(_ /* alg */, use, short, long, example string, encode
 		Example: example,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			secret := flagWithFallback(cmd, flagSecret, aliasSecret)
+			secret, err := resolveHSSecret(cmd, use, false)
+			if err != nil {
+				return err
+			}
+			defer clear(secret)
 			payload := flagWithFallback(cmd, flagPayload, aliasPayload)
 			allowWeakSecret, _ := cmd.Flags().GetBool(flagAllowWeakSecret)
 
-			if secret == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userErrorf(`Error: secret is required
-
-The secret is used to sign and verify HMAC-based JWT tokens. It must be kept confidential.
-
-Example usage:
-  jwt-cli encode %s --secret "your-secret-key" --payload '{"user":"alice","role":"admin"}'
-
-Tip: Use a strong secret. HS256 requires at least 32 bytes, HS384 requires 48 bytes, HS512 requires 64 bytes.
-     Use --allow-weak-secret flag only for testing purposes.`, use)
-			}
 			if payload == "" {
 				//nolint:revive,staticcheck // User-facing error message with proper formatting
 				return userErrorf(`Error: payload is required
@@ -41,7 +33,7 @@ Example usage:
 Tip: Payload must be valid JSON. Common claims include 'sub' (subject), 'exp' (expiration), 'iat' (issued at).`, use)
 			}
 
-			j := encoderWithOpts([]byte(secret), allowWeakSecret)
+			j := encoderWithOpts(secret, allowWeakSecret)
 			t, err := j.Encode(payload)
 			if err != nil {
 				return userErrorf("encoding failed: %v", err)

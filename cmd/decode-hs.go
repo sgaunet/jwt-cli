@@ -13,7 +13,6 @@ func createHSDecodeCommand(_ /* alg */, use, short, long, example string, decode
 		Example: example,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			secret := flagWithFallback(cmd, flagSecret, aliasSecret)
 			token := flagWithFallback(cmd, flagToken, aliasToken)
 			allowWeakSecret, _ := cmd.Flags().GetBool(flagAllowWeakSecret)
 			validateClaims, _ := cmd.Flags().GetBool(flagValidateClaims)
@@ -22,18 +21,11 @@ func createHSDecodeCommand(_ /* alg */, use, short, long, example string, decode
 				return userError(err.Error())
 			}
 
-			if secret == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userErrorf(`Error: secret is required
-
-The secret is used to verify the JWT token signature. It must match the secret used for encoding.
-
-Example usage:
-  jwt-cli decode %s --token "eyJhbGci..." --secret "your-secret-key"
-
-Tip: Use the same secret that was used to encode the token.
-     HS256 requires at least 32 bytes, HS384 requires 48 bytes, HS512 requires 64 bytes.`, use)
+			secret, err := resolveHSSecret(cmd, use, true)
+			if err != nil {
+				return err
 			}
+			defer clear(secret)
 			if token == "" {
 				//nolint:revive,staticcheck // User-facing error message with proper formatting
 				return userErrorf(`Error: token is required
@@ -52,7 +44,7 @@ Tip: The token is the three-part string (header.payload.signature) produced by t
 				ClockSkew:      clockSkew,
 			}
 
-			j := decoderWithValidation([]byte(secret), allowWeakSecret, validationOpts)
+			j := decoderWithValidation(secret, allowWeakSecret, validationOpts)
 			claims, err := j.Decode(token)
 			if err != nil {
 				return userErrorf("decoding failed: %v", err)

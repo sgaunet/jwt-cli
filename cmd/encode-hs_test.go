@@ -97,6 +97,8 @@ func TestHSEncodeCommand_ComplexPayload(t *testing.T) {
 
 // TestHSEncodeCommand_MissingSecret tests error when secret flag is missing
 func TestHSEncodeCommand_MissingSecret(t *testing.T) {
+	t.Setenv(envHSSecret, "") // an exported value would satisfy the command
+
 	cmd := createHSEncodeCommand(
 		"HS256",
 		"hs256",

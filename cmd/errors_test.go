@@ -16,6 +16,8 @@ import (
 // exits 1 without printing anything: every failure has to go through
 // userError/userErrorf so output() renders it.
 func TestValidationErrorsAreReported(t *testing.T) {
+	t.Setenv(envHSSecret, "") // an exported value would satisfy the HMAC cases
+
 	tests := []struct {
 		name string
 		// build returns a fresh command plus the args to run it with.
@@ -122,6 +124,8 @@ func TestValidationErrorsAreReported(t *testing.T) {
 // TestValidationErrorJSONOutput checks that a missing-flag failure still emits a
 // JSON failure envelope when --json is set.
 func TestValidationErrorJSONOutput(t *testing.T) {
+	t.Setenv(envHSSecret, "") // an exported value would satisfy the command
+
 	jsonOutput = true
 	t.Cleanup(func() { jsonOutput = false })
 
