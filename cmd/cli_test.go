@@ -213,6 +213,57 @@ func TestAsymmetricDecodeValidatesClaims(t *testing.T) {
 	}
 }
 
+// TestDecodeTokenLineBreaks pins that a JWT may end with one line break, which
+// golang-jwt refuses anywhere in a token. "$(cat file)" leaves a lone CR behind
+// when the file ends with CRLF.
+func TestDecodeTokenLineBreaks(t *testing.T) {
+	const secret = "this-is-a-valid-32-byte-secret!!"
+	rsaPrivate, rsaPublic := generateRSAKeyPair(t)
+	ecPrivate, ecPublic := generateECDSAKeyPair(t, elliptic.P256())
+
+	const refused = "segment contains line breaks"
+	tests := []struct {
+		name   string
+		mangle func(token string) string
+		want   string // the expected error; empty when the token is accepted
+	}{
+		{"LF", func(s string) string { return s + "\n" }, ""},
+		{"CRLF", func(s string) string { return s + "\r\n" }, ""},
+		{"lone CR", func(s string) string { return s + "\r" }, ""},
+		{"two LF", func(s string) string { return s + "\n\n" }, refused},
+		{"inside the token", func(s string) string { return s[:len(s)-5] + "\n" + s[len(s)-5:] }, refused},
+		{"nothing but a line break", func(string) string { return "\n" }, "token is required"},
+	}
+
+	for _, alg := range []struct {
+		name           string
+		encode, decode []string
+	}{
+		{"hs256", []string{"--secret", secret}, []string{"--secret", secret}},
+		{"rs256", []string{"--private-key", rsaPrivate}, []string{"--public-key", rsaPublic}},
+		{"es256", []string{"--private-key", ecPrivate}, []string{"--public-key", ecPublic}},
+	} {
+		t.Run(alg.name, func(t *testing.T) {
+			t.Parallel()
+			encoded := runCLI(t, slices.Concat([]string{"encode", alg.name, "--payload", `{"user":"alice"}`}, alg.encode)...)
+			if encoded.exitCode != 0 {
+				t.Fatalf("Failed to encode: %s", encoded.stderr)
+			}
+			token := strings.TrimSpace(encoded.stdout)
+
+			for _, tt := range tests {
+				res := runCLI(t, slices.Concat([]string{"decode", alg.name, "--token", tt.mangle(token)}, alg.decode)...)
+				if tt.want == "" && (res.exitCode != 0 || !strings.Contains(res.stdout, "alice")) {
+					t.Errorf("%s: expected success, got exit %d: %s", tt.name, res.exitCode, res.stderr)
+				}
+				if tt.want != "" && (res.exitCode != 1 || !strings.Contains(res.stderr, tt.want)) {
+					t.Errorf("%s: expected exit 1 and %q, got exit %d: %s", tt.name, tt.want, res.exitCode, res.stderr)
+				}
+			}
+		})
+	}
+}
+
 // TestFooterOutput covers the footer of a decoded PASETO token in both output
 // modes. The token is minted with go-paseto, since jwt-cli never writes one.
 func TestFooterOutput(t *testing.T) {

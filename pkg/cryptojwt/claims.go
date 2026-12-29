@@ -3,7 +3,6 @@ package cryptojwt
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/sgaunet/jwt-cli/internal/claimtime"
@@ -60,28 +59,6 @@ func (d *decoder) checkTimeClaimRange(claims jwt.MapClaims, parseErr error) erro
 		return fmt.Errorf("%w: %w", ErrInvalidToken, rangeErr)
 	}
 	return nil
-}
-
-// checkZeroExpiry rejects a token whose exp is present and exactly 0, which
-// golang-jwt's MapClaims reads as an absent claim and therefore never enforces.
-//
-// Only exp needs this. An nbf or iat of 0 lies in the past, so enforcing it and
-// ignoring it give the same answer.
-//
-// It must be called only once the parse has succeeded, so that the claims are
-// known to be signed and no other failure is hidden. The error wraps what
-// golang-jwt reports for any other expired token, so callers see no difference.
-func (d *decoder) checkZeroExpiry(claims jwt.MapClaims) error {
-	if !d.validationOpts.ValidateClaims {
-		return nil
-	}
-	if seconds, ok := claims["exp"].(float64); !ok || seconds != 0 {
-		return nil
-	}
-	if time.Now().Before(time.Unix(0, 0).Add(d.validationOpts.ClockSkew)) {
-		return nil
-	}
-	return fmt.Errorf("%w: %w", jwt.ErrTokenInvalidClaims, jwt.ErrTokenExpired)
 }
 
 // outOfRangeTimeClaim reports the first time claim holding a numeric value

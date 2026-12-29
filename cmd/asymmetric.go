@@ -173,7 +173,7 @@ func createAsymmetricDecodeCommand(
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			privateKeyFile := flagWithFallback(cmd, flagPrivateKey, aliasPrivateKey)
 			publicKeyFile := flagWithFallback(cmd, flagPublicKey, aliasPublicKey)
-			token := flagWithFallback(cmd, flagToken, aliasToken)
+			token := jwtTokenFlag(cmd)
 			validateClaims, _ := cmd.Flags().GetBool(flagValidateClaims)
 			allowWeakKey := weakKeyOptOut(cmd)
 			clockSkew, skewErr := clockSkewFlag(cmd)

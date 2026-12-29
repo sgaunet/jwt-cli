@@ -22,7 +22,7 @@ func createHSDecodeCommand(use, short, long, example string, decoderWithValidati
 		Example: example,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			token := flagWithFallback(cmd, flagToken, aliasToken)
+			token := jwtTokenFlag(cmd)
 			allowWeakSecret, _ := cmd.Flags().GetBool(flagAllowWeakSecret)
 			validateClaims, _ := cmd.Flags().GetBool(flagValidateClaims)
 			clockSkew, err := clockSkewFlag(cmd)

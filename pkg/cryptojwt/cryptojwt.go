@@ -188,9 +188,6 @@ func (d *decoder) DecodeJWT(secret any, signingMethod jwt.SigningMethod, token s
 	if rangeErr := d.checkTimeClaimRange(claims, err); rangeErr != nil {
 		return "", &claimsError{rangeErr}
 	}
-	if err == nil {
-		err = d.checkZeroExpiry(claims)
-	}
 	if err != nil {
 		wrapped := fmt.Errorf("%w: failed to parse token: %w", ErrInvalidToken, err)
 		// golang-jwt validates claims only once the signature has verified, so

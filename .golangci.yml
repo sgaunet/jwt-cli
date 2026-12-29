@@ -16,7 +16,9 @@ linters:
     - gochecknoglobals
     - forbidigo
     - varnamelen
-    - exhaustruct
+    - exhaustruct    # deprecated name, still part of `default: all`
+    - exhaustruct_v5 # its replacement
+    - gomodguard     # deprecated, replaced by gomodguard_v2 (enabled)
     - tagliatelle
     - noinlineerr
     - ireturn      # Returning interfaces is intentional for our design

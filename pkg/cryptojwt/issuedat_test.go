@@ -63,9 +63,8 @@ func TestIssuedAtValidation(t *testing.T) {
 			expectError: false,
 		},
 		{
-			// golang-jwt reads a numeric date of exactly 0 as "claim absent",
-			// so this grants nothing that omitting iat would not.
-			name:        "iat of zero is treated as absent",
+			// 1970 is in the past, so this claim is satisfied rather than ignored.
+			name:        "iat of zero is accepted",
 			payload:     `{"user":"test","iat":0}`,
 			validate:    true,
 			expectError: false,
