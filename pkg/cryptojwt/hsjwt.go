@@ -19,7 +19,6 @@ type hsjwtEncoderDecoder struct {
 	secret          []byte
 	method          jwt.SigningMethod
 	allowWeakSecret bool
-	validationOpts  ValidationOptions
 }
 
 // validateSecretLength validates that the secret meets minimum length requirements.
@@ -41,9 +40,9 @@ func validateSecretLength(secret []byte, minLength int, algorithm string) error 
 //
 // Example:
 //
-//	secret := []byte("my-32-byte-secret-key-for-hs256")
+//	secret := []byte("my-32-byte-secret-key-for-hs256!")
 //	encoder := cryptojwt.NewHS256Encoder(secret)
-//	token, err := encoder.Encode(`{"user":"alice","exp":1735689600}`)
+//	token, err := encoder.Encode(`{"user":"alice","exp":1893456000}`)
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
@@ -55,7 +54,7 @@ func NewHS256Encoder(secret []byte) EncoderDecoder {
 // NewHS256EncoderWithOptions creates a new HMAC-SHA256 JWT encoder/decoder with options.
 //
 // Parameters:
-//   - secret: The shared secret key (minimum 32 bytes recommended)
+//   - secret: The shared secret key, at least 32 bytes unless allowWeakSecret is true
 //   - allowWeakSecret: If true, allows secrets shorter than 32 bytes (TESTING ONLY)
 //
 // Security: Setting allowWeakSecret=true bypasses RFC 7518 security requirements.
@@ -67,7 +66,7 @@ func NewHS256EncoderWithOptions(secret []byte, allowWeakSecret bool) EncoderDeco
 // NewHS256EncoderWithValidation creates a new HMAC-SHA256 JWT encoder/decoder with validation options.
 //
 // Parameters:
-//   - secret: The shared secret key (minimum 32 bytes recommended)
+//   - secret: The shared secret key, at least 32 bytes unless allowWeakSecret is true
 //   - allowWeakSecret: If true, allows secrets shorter than 32 bytes (TESTING ONLY)
 //   - validationOpts: Options for validating JWT claims (exp, nbf, iat)
 //
@@ -78,7 +77,6 @@ func NewHS256EncoderWithValidation(secret []byte, allowWeakSecret bool, validati
 		method:          jwt.SigningMethodHS256,
 		secret:          secret,
 		allowWeakSecret: allowWeakSecret,
-		validationOpts:  validationOpts,
 		decoder:         decoder{validationOpts: validationOpts},
 	}
 }
@@ -118,7 +116,6 @@ func NewHS384EncoderWithValidation(secret []byte, allowWeakSecret bool, validati
 		method:          jwt.SigningMethodHS384,
 		secret:          secret,
 		allowWeakSecret: allowWeakSecret,
-		validationOpts:  validationOpts,
 		decoder:         decoder{validationOpts: validationOpts},
 	}
 }
@@ -158,7 +155,6 @@ func NewHS512EncoderWithValidation(secret []byte, allowWeakSecret bool, validati
 		method:          jwt.SigningMethodHS512,
 		secret:          secret,
 		allowWeakSecret: allowWeakSecret,
-		validationOpts:  validationOpts,
 		decoder:         decoder{validationOpts: validationOpts},
 	}
 }
@@ -200,7 +196,7 @@ func (j *hsjwtEncoderDecoder) Decode(token string) (string, error) {
 
 // Encode creates and signs a JWT token using HMAC algorithm.
 //
-// The payload must be a valid JSON string that can be unmarshaled into jwt.MapClaims.
+// The payload must be a JSON object, which is unmarshaled into jwt.MapClaims.
 //
 // Security: The returned token is signed but NOT encrypted. Do not include sensitive
 // data (passwords, API keys, PII) in the payload as it can be decoded by anyone.
@@ -208,7 +204,7 @@ func (j *hsjwtEncoderDecoder) Decode(token string) (string, error) {
 //
 // Example payload:
 //
-//	`{"user_id":"12345","role":"admin","exp":1735689600}`
+//	`{"user_id":"12345","role":"admin","exp":1893456000}`
 //
 // Returns: Base64-encoded JWT token (header.payload.signature) or an error if signing fails.
 func (j *hsjwtEncoderDecoder) Encode(payload string) (string, error) {

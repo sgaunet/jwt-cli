@@ -72,6 +72,23 @@ var (
 	}
 )
 
+// given reports whether the value flag and the file flag appeared on the command
+// line, in that order.
+func (in keyInput) given(cmd *cobra.Command) (bool, bool) {
+	flags := cmd.Flags()
+	return flags.Changed(in.valueFlag) || flags.Changed(in.valueAlias), flags.Changed(in.fileFlag)
+}
+
+// checkFlags rejects the value flag and the file flag given together. It reads
+// no input, so commands call it along with their other flag checks.
+func (in keyInput) checkFlags(cmd *cobra.Command) error {
+	if value, file := in.given(cmd); value && file {
+		return userErrorf("--%s and --%s are mutually exclusive; specify only one %s source",
+			in.valueFlag, in.fileFlag, in.noun)
+	}
+	return nil
+}
+
 // resolve loads the key from the file flag, stdin (value flag "-"), the value
 // flag, or the environment variable. No data and a nil error mean that none was
 // supplied, which the caller reports with usage examples of its own.
@@ -80,22 +97,16 @@ var (
 // an explicitly empty flag, typically an unset shell variable, yields no data
 // rather than a fallback to the environment.
 //
-// It may block on stdin, so call it after every check that does not need the
-// key: a command that is going to fail anyway must not wait for input first.
+// It may block on stdin, so call it after checkFlags, the other flag checks, and
+// the check that a payload or token is present: a command missing one of those
+// must not wait for input first. What the payload or token contains is only
+// checked once the key is known.
 func (in keyInput) resolve(cmd *cobra.Command) ([]byte, error) {
-	flags := cmd.Flags()
-	valueChanged := flags.Changed(in.valueFlag) || flags.Changed(in.valueAlias)
-	fileChanged := flags.Changed(in.fileFlag)
-
-	if valueChanged && fileChanged {
-		return nil, userErrorf("Error: --%s and --%s are mutually exclusive; specify only one %s source",
-			in.valueFlag, in.fileFlag, in.noun)
-	}
-
+	valueChanged, fileChanged := in.given(cmd)
 	value := flagWithFallback(cmd, in.valueFlag, in.valueAlias)
 	switch {
 	case fileChanged:
-		path, _ := flags.GetString(in.fileFlag)
+		path, _ := cmd.Flags().GetString(in.fileFlag)
 		return readSecretFile(path, in.noun)
 	case value == "-":
 		return readBoundedStdin(cmd, in.noun)
@@ -109,8 +120,7 @@ func (in keyInput) resolve(cmd *cobra.Command) ([]byte, error) {
 // missingHSSecretError builds the user-facing error when no HMAC secret was supplied.
 func missingHSSecretError(use string, forDecode bool) error {
 	if forDecode {
-		//nolint:revive,staticcheck // User-facing error message with proper formatting
-		return userErrorf(`Error: secret is required
+		return userErrorf(`secret is required
 
 The secret is used to verify the JWT token signature. It must match the secret used for encoding.
 
@@ -118,14 +128,13 @@ Example usage:
   jwt-cli decode %s --token "eyJhbGci..." --secret-file secret.txt
   printf '%%s' "$SECRET" | jwt-cli decode %s --token "eyJhbGci..." --secret -
   JWT_CLI_SECRET="$SECRET" jwt-cli decode %s --token "eyJhbGci..."
-  jwt-cli decode %s --token "eyJhbGci..." --secret "your-secret-key"
+  jwt-cli decode %s --token "eyJhbGci..." --secret "$SECRET"
 
 Tip: Use the same secret that was used to encode the token.
      HS256 requires at least 32 bytes, HS384 requires 48 bytes, HS512 requires 64 bytes.`, use, use, use, use)
 	}
 
-	//nolint:revive,staticcheck // User-facing error message with proper formatting
-	return userErrorf(`Error: secret is required
+	return userErrorf(`secret is required
 
 The secret is used to sign and verify HMAC-based JWT tokens. It must be kept confidential.
 
@@ -133,7 +142,7 @@ Example usage:
   jwt-cli encode %s --secret-file secret.txt --payload '{"user":"alice","role":"admin"}'
   printf '%%s' "$SECRET" | jwt-cli encode %s --secret - --payload '{"user":"alice","role":"admin"}'
   JWT_CLI_SECRET="$SECRET" jwt-cli encode %s --payload '{"user":"alice","role":"admin"}'
-  jwt-cli encode %s --secret "your-secret-key" --payload '{"user":"alice","role":"admin"}'
+  jwt-cli encode %s --secret "$SECRET" --payload '{"user":"alice","role":"admin"}'
 
 Tip: Use a strong secret. HS256 requires at least 32 bytes, HS384 requires 48 bytes, HS512 requires 64 bytes.
      Use --allow-weak-secret flag only for testing purposes.`, use, use, use, use)
@@ -157,8 +166,7 @@ func resolveHSSecret(cmd *cobra.Command, use string, forDecode bool) ([]byte, er
 // supplied.
 func missingPasetoKeyError(forDecode bool) error {
 	if forDecode {
-		//nolint:revive,staticcheck // User-facing error message with proper formatting
-		return userError(`Error: key is required
+		return userError(`key is required
 
 Local PASETO tokens are decrypted with the same symmetric key used to encode them.
 
@@ -171,8 +179,7 @@ Example usage:
 Tip: The key must be hex-encoded and 32 bytes long.`)
 	}
 
-	//nolint:revive,staticcheck // User-facing error message with proper formatting
-	return userError(`Error: key is required
+	return userError(`key is required
 
 Local PASETO tokens are encrypted with a symmetric key that must be kept confidential.
 

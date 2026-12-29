@@ -188,9 +188,11 @@ func TestRSDecodeCommand_WrongKey(t *testing.T) {
 	}
 }
 
-// TestRSDecodeCommand_PublicKeyPrecedence tests that public key is used when both are provided
+// TestRSDecodeCommand_PublicKeyPrecedence tests that public key is used when both are provided.
+// The private key belongs to another pair, so only the public one verifies the token.
 func TestRSDecodeCommand_PublicKeyPrecedence(t *testing.T) {
 	privateKey, publicKey := generateRSAKeyPair(t)
+	unrelatedKey, _ := generateRSAKeyPair(t)
 
 	// Encode
 	encodeCmd := createAsymmetricEncodeCommand(rsKeyVocab, "rs256", "Test", "Test", "Test", cryptojwt.NewRS256EncoderWithOptions)
@@ -201,7 +203,7 @@ func TestRSDecodeCommand_PublicKeyPrecedence(t *testing.T) {
 	decodeCmd := createAsymmetricDecodeCommand(rsKeyVocab, "rs256", "Test", "Test", "Test",
 		cryptojwt.NewRS256DecoderWithPublicKeyFileAndOptions, cryptojwt.NewRS256DecoderWithPrivateKeyFileAndOptions)
 
-	output, err := executeCommand(decodeCmd, "--token", token, "--public-key", publicKey, "--private-key", privateKey)
+	output, err := executeCommand(decodeCmd, "--token", token, "--public-key", publicKey, "--private-key", unrelatedKey)
 
 	if err != nil {
 		t.Fatalf("Expected no error, got: %v", err)

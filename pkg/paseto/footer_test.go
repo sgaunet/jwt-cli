@@ -68,10 +68,9 @@ func TestDecodeDropsFooter(t *testing.T) {
 	}
 }
 
-// TestFooterlessTokenHasNilFooter keeps the common case honest: the tokens
-// jwt-cli itself produces carry no footer, and must report none rather than an
-// empty-but-present one.
-func TestFooterlessTokenHasNilFooter(t *testing.T) {
+// TestFooterlessTokenHasEmptyFooter keeps the common case honest: the tokens
+// jwt-cli itself produces carry no footer, and must report an empty one.
+func TestFooterlessTokenHasEmptyFooter(t *testing.T) {
 	key := gopaseto.NewV4SymmetricKey()
 	codec, err := paseto.NewLocalV4Encoder(key.ExportHex())
 	if err != nil {

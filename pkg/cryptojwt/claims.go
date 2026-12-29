@@ -12,9 +12,27 @@ import (
 // timeClaims are the claims golang-jwt's validator reads as numeric dates.
 var timeClaims = []string{"exp", "nbf", "iat"}
 
-// checkTimeClaimRange rejects a token carrying a numeric time claim that cannot
-// be represented as a Unix timestamp, once its claims are known to be
-// trustworthy.
+// claimsError marks the rejection of a correctly signed token as a claims
+// failure, adding ErrClaimsNotValid to what err already matches.
+//
+// It is a type rather than one more %w because the message is part of what
+// users and scripts see, and wrapping would have to spell the sentinel out in it.
+type claimsError struct {
+	err error
+}
+
+// Error returns the message of the underlying error, unchanged.
+func (e *claimsError) Error() string {
+	return e.err.Error()
+}
+
+// Unwrap makes both the sentinel and the underlying error matchable.
+func (e *claimsError) Unwrap() []error {
+	return []error{ErrClaimsNotValid, e.err}
+}
+
+// checkTimeClaimRange rejects a token carrying a numeric time claim outside the
+// range claimtime accepts, once its claims are known to be trustworthy.
 //
 // parseErr is the error ParseWithClaims returned, and decides whether looking at
 // claims is sound at all. golang-jwt verifies the signature before it validates
@@ -66,8 +84,8 @@ func (d *decoder) checkZeroExpiry(claims jwt.MapClaims) error {
 	return fmt.Errorf("%w: %w", jwt.ErrTokenInvalidClaims, jwt.ErrTokenExpired)
 }
 
-// outOfRangeTimeClaim reports the first time claim holding a numeric value that
-// cannot be represented as a Unix timestamp.
+// outOfRangeTimeClaim reports the first time claim holding a numeric value
+// outside the range claimtime accepts, the years 1 to 9999.
 //
 // golang-jwt converts a claim's float64 to int64 with no range check, so an exp
 // of 9223372036854775807 wraps to a far-past instant and the token is reported

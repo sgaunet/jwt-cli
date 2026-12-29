@@ -6,7 +6,6 @@ import (
 	"crypto/elliptic"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"fmt"
 
 	"github.com/sgaunet/jwt-cli/internal/keyfile"
@@ -26,7 +25,7 @@ const (
 	rawP384PublicKeySize  = 49 // SEC 1 compressed point
 )
 
-// Key roles, used to build precise "failed to read ... key file" messages.
+// Key roles, used to build precise "error reading ... key file" messages.
 const (
 	privateKeyRole = "private"
 	publicKeyRole  = "public"
@@ -34,15 +33,12 @@ const (
 
 // readKeyFile reads a key file from disk under the keyfile size bound. role
 // names the kind of key being read, so the error identifies which file was at
-// fault. An oversized file is additionally reported as ErrInvalidKey, since
-// nothing that large can be key material.
+// fault. Every failure is reported as ErrInvalidKey, in the wording cryptojwt
+// uses, and still wraps its cause: errors.Is against os.ErrNotExist works.
 func readKeyFile(file, role string) ([]byte, error) {
 	keyBytes, err := keyfile.Read(file)
-	switch {
-	case errors.Is(err, keyfile.ErrTooLarge):
-		return nil, fmt.Errorf("%w: failed to read %s key file: %w", ErrInvalidKey, role, err)
-	case err != nil:
-		return nil, fmt.Errorf("failed to read %s key file: %w", role, err)
+	if err != nil {
+		return nil, fmt.Errorf("%w: error reading %s key file: %w", ErrInvalidKey, role, err)
 	}
 	return keyBytes, nil
 }
@@ -138,8 +134,9 @@ func loadEd25519PublicKey(file string) (ed25519.PublicKey, error) {
 // public tokens.
 //
 // Both PEM encodings OpenSSL emits are accepted: the SEC 1 "EC PRIVATE KEY"
-// block produced by "openssl ecparam -genkey", and the PKCS#8 "PRIVATE KEY"
-// block produced by "openssl genpkey".
+// block produced by "openssl ecparam -genkey -noout", and the PKCS#8 "PRIVATE
+// KEY" block produced by "openssl genpkey". Without -noout, ecparam writes an
+// "EC PARAMETERS" block first, and the file is rejected.
 //
 // When the file is not PEM encoded, the parsed key is nil and the raw file
 // bytes are returned, checked by checkRawP384PrivateKey, so the caller can fall

@@ -31,7 +31,7 @@ func parsePayload(payload string) (map[string]any, error) {
 	// A literal "null" unmarshals into a nil map without error, so it needs its
 	// own rejection to keep the promise made above.
 	if data == nil {
-		return nil, fmt.Errorf("%w: payload must be a JSON object", ErrInvalidPayload)
+		return nil, fmt.Errorf("%w: got null", ErrInvalidPayload)
 	}
 	return data, nil
 }
@@ -157,7 +157,8 @@ func newTokenFromPayload(payload string) (paseto.Token, error) {
 type DecodedToken struct {
 	// Claims is the claim set as indented JSON.
 	Claims string
-	// Footer is the token's authenticated footer, nil when it carries none.
+	// Footer is the token's authenticated footer, empty when it carries none.
+	// Test its length rather than comparing it with nil.
 	// PASETO puts it inside the pre-auth encoding for every version, so a
 	// modified or stripped footer breaks verification.
 	Footer []byte

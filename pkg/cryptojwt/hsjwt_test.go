@@ -36,7 +36,7 @@ func TestHS256EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -155,7 +155,7 @@ func TestHS384EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -167,27 +167,6 @@ func TestHS384EncoderDecoder(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "failed to parse token") {
 			t.Errorf("Expected parse error, got: %v", err)
-		}
-	})
-
-	t.Run("decode with wrong algorithm token", func(t *testing.T) {
-		// JWT doesn't enforce algorithm checking at decode time for HMAC
-		// This test verifies behavior rather than expecting failure
-		hs256Encoder := cryptojwt.NewHS256EncoderWithOptions(secret, true)
-		hs256Token, err := hs256Encoder.Encode(validPayload)
-		if err != nil {
-			t.Fatalf("Failed to encode with HS256: %v", err)
-		}
-
-		// HMAC algorithms with same secret can decode each other's tokens
-		decoded, err := decoder.Decode(hs256Token)
-		if err != nil {
-			t.Logf("Decode failed as expected with different algorithm: %v", err)
-		} else {
-			// This is actually valid behavior for HMAC algorithms
-			if !strings.Contains(decoded, "John Doe") {
-				t.Errorf("Decoded content unexpected: %s", decoded)
-			}
 		}
 	})
 
@@ -250,7 +229,7 @@ func TestHS512EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -384,7 +363,7 @@ func TestHSAlgorithmInteroperability(t *testing.T) {
 }
 
 func TestHSEdgeCases(t *testing.T) {
-	validSecret := []byte("this-is-a-valid-secret-exactly-32-bytes!")
+	validSecret := []byte("this-secret-is-exactly-32-bytes!")
 
 	t.Run("complex JSON payload", func(t *testing.T) {
 		complexPayload := `{

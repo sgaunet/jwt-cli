@@ -43,7 +43,6 @@ func TestHSDecodeCommand_Success(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// First encode a token to decode
 			encodeCmd := createHSEncodeCommand(
-				strings.ToUpper(tt.algorithm),
 				tt.algorithm,
 				"Test",
 				"Test",
@@ -62,7 +61,6 @@ func TestHSDecodeCommand_Success(t *testing.T) {
 
 			// Now decode it
 			decodeCmd := createHSDecodeCommand(
-				strings.ToUpper(tt.algorithm),
 				tt.algorithm,
 				"Test",
 				"Test",
@@ -95,7 +93,6 @@ func TestHSDecodeCommand_Success(t *testing.T) {
 // TestHSDecodeCommand_MissingToken tests error when token flag is missing
 func TestHSDecodeCommand_MissingToken(t *testing.T) {
 	cmd := createHSDecodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -122,7 +119,6 @@ func TestHSDecodeCommand_MissingSecret(t *testing.T) {
 	t.Setenv(envHSSecret, "") // an exported value would satisfy the command
 
 	cmd := createHSDecodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -167,7 +163,6 @@ func TestHSDecodeCommand_InvalidToken(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := createHSDecodeCommand(
-				"HS256",
 				"hs256",
 				"Test",
 				"Test",
@@ -191,7 +186,6 @@ func TestHSDecodeCommand_InvalidToken(t *testing.T) {
 func TestHSDecodeCommand_WrongSecret(t *testing.T) {
 	// First encode a token with one secret
 	encodeCmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -210,7 +204,6 @@ func TestHSDecodeCommand_WrongSecret(t *testing.T) {
 
 	// Try to decode with a different secret
 	decodeCmd := createHSDecodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -218,19 +211,18 @@ func TestHSDecodeCommand_WrongSecret(t *testing.T) {
 		cryptojwt.NewHS256DecoderWithValidation,
 	)
 
-	wrongSecret := "wrong-secret-that-is-32-bytes!!"
+	wrongSecret := "wrong-secret-that-is-32-bytes!!!"
 	_, err = executeCommand(decodeCmd,
 		"--token", token,
 		"--secret", wrongSecret,
-		"--allow-weak-secret",
 	)
 
 	if err == nil {
 		t.Fatal("Expected error for wrong secret, got nil")
 	}
 
-	if !strings.Contains(err.Error(), "signature") && !strings.Contains(err.Error(), "decoding failed") {
-		t.Logf("Expected signature verification error, got: %v", err)
+	if !strings.Contains(err.Error(), "signature is invalid") {
+		t.Errorf("Expected signature verification error, got: %v", err)
 	}
 }
 
@@ -248,21 +240,21 @@ func TestHSDecodeCommand_WeakSecret(t *testing.T) {
 			encoderConstructor: cryptojwt.NewHS256EncoderWithOptions,
 			decoderConstructor: cryptojwt.NewHS256DecoderWithValidation,
 			secret:             hs256Secret,
-			expectError:        "secret must be at least 32 bytes",
+			expectError:        "weak secret: HS256 requires a minimum of 32 bytes",
 		},
 		{
 			name:               "HS384 requires 48 bytes",
 			encoderConstructor: cryptojwt.NewHS384EncoderWithOptions,
 			decoderConstructor: cryptojwt.NewHS384DecoderWithValidation,
 			secret:             hs384Secret,
-			expectError:        "secret must be at least 48 bytes",
+			expectError:        "weak secret: HS384 requires a minimum of 48 bytes",
 		},
 		{
 			name:               "HS512 requires 64 bytes",
 			encoderConstructor: cryptojwt.NewHS512EncoderWithOptions,
 			decoderConstructor: cryptojwt.NewHS512DecoderWithValidation,
 			secret:             hs512Secret,
-			expectError:        "secret must be at least 64 bytes",
+			expectError:        "weak secret: HS512 requires a minimum of 64 bytes",
 		},
 	}
 
@@ -270,7 +262,6 @@ func TestHSDecodeCommand_WeakSecret(t *testing.T) {
 		t.Run(tt.name+"_without_flag", func(t *testing.T) {
 			// Create a token first with weak secret and allow-weak-secret flag
 			encodeCmd := createHSEncodeCommand(
-				"TEST",
 				"test",
 				"Test",
 				"Test",
@@ -290,7 +281,6 @@ func TestHSDecodeCommand_WeakSecret(t *testing.T) {
 
 			// Try to decode without --allow-weak-secret flag (should fail)
 			decodeCmd := createHSDecodeCommand(
-				"TEST",
 				"test",
 				"Test",
 				"Test",
@@ -306,12 +296,14 @@ func TestHSDecodeCommand_WeakSecret(t *testing.T) {
 			if err == nil {
 				t.Fatal("Expected error for weak secret, got nil")
 			}
+			if !strings.Contains(err.Error(), "decoding failed: "+tt.expectError) {
+				t.Errorf("Expected %q, got: %v", tt.expectError, err)
+			}
 		})
 
 		t.Run(tt.name+"_with_flag", func(t *testing.T) {
 			// Create a token first
 			encodeCmd := createHSEncodeCommand(
-				"TEST",
 				"test",
 				"Test",
 				"Test",
@@ -331,7 +323,6 @@ func TestHSDecodeCommand_WeakSecret(t *testing.T) {
 
 			// Decode with --allow-weak-secret flag (should succeed)
 			decodeCmd := createHSDecodeCommand(
-				"TEST",
 				"test",
 				"Test",
 				"Test",
@@ -362,7 +353,6 @@ func TestHSDecodeCommand_WeakSecret(t *testing.T) {
 func TestHSDecodeCommand_DeprecatedTokenFlag(t *testing.T) {
 	// Create a token first
 	encodeCmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -381,7 +371,6 @@ func TestHSDecodeCommand_DeprecatedTokenFlag(t *testing.T) {
 
 	// Test deprecated --t flag
 	decodeCmd := createHSDecodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -409,7 +398,6 @@ func TestHSDecodeCommand_DeprecatedTokenFlag(t *testing.T) {
 func TestHSDecodeCommand_DeprecatedSecretFlag(t *testing.T) {
 	// Create a token first
 	encodeCmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -428,7 +416,6 @@ func TestHSDecodeCommand_DeprecatedSecretFlag(t *testing.T) {
 
 	// Test deprecated --s flag
 	decodeCmd := createHSDecodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -454,7 +441,6 @@ func TestHSDecodeCommand_DeprecatedSecretFlag(t *testing.T) {
 // TestHSDecodeCommand_EmptyToken tests error handling for empty token
 func TestHSDecodeCommand_EmptyToken(t *testing.T) {
 	cmd := createHSDecodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -479,7 +465,6 @@ func TestHSDecodeCommand_EmptyToken(t *testing.T) {
 // TestHSDecodeCommand_EmptySecret tests error handling for empty secret
 func TestHSDecodeCommand_EmptySecret(t *testing.T) {
 	cmd := createHSDecodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",

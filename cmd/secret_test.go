@@ -16,7 +16,6 @@ import (
 
 func newTestHS256EncodeCmd() *cobra.Command {
 	return createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -27,7 +26,6 @@ func newTestHS256EncodeCmd() *cobra.Command {
 
 func newTestHS256DecodeCmd() *cobra.Command {
 	return createHSDecodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -364,8 +362,6 @@ func TestInvalidInputReportedBeforeReadingStdin(t *testing.T) {
 // and that the inline one can be pasted: the previous examples were all a byte
 // or two short of the minimum and failed as weak.
 func TestHSHelpExamples(t *testing.T) {
-	inlineSecret := regexp.MustCompile(`--secret ['"]([^'"$]+)['"]`)
-
 	tests := []struct {
 		cmd      *cobra.Command
 		minBytes int
@@ -386,16 +382,30 @@ func TestHSHelpExamples(t *testing.T) {
 				}
 			}
 
-			matches := inlineSecret.FindAllStringSubmatch(tt.cmd.Example, -1)
-			if len(matches) == 0 {
-				t.Error("examples should show an inline secret")
-			}
-			for _, m := range matches {
-				if len(m[1]) < tt.minBytes {
-					t.Errorf("example secret %q is %d bytes, below the minimum of %d", m[1], len(m[1]), tt.minBytes)
-				}
-			}
+			checkInlineSecrets(t, tt.cmd, tt.minBytes)
 		})
+	}
+
+	// The root examples are HS256 ones.
+	t.Run(rootCmd.CommandPath(), func(t *testing.T) {
+		checkInlineSecrets(t, rootCmd, 32)
+	})
+}
+
+// checkInlineSecrets checks that the examples of cmd show a secret on the command
+// line, and that each one is long enough to be accepted.
+func checkInlineSecrets(t *testing.T, cmd *cobra.Command, minBytes int) {
+	t.Helper()
+	inlineSecret := regexp.MustCompile(`--secret ['"]([^'"$]+)['"]`)
+
+	matches := inlineSecret.FindAllStringSubmatch(cmd.Example, -1)
+	if len(matches) == 0 {
+		t.Error("examples should show an inline secret")
+	}
+	for _, m := range matches {
+		if len(m[1]) < minBytes {
+			t.Errorf("example secret %q is %d bytes, below the minimum of %d", m[1], len(m[1]), minBytes)
+		}
 	}
 }
 

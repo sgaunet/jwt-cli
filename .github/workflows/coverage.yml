@@ -21,7 +21,6 @@ jobs:
         id: coverage
         run: |
           go mod download
-          go generate ./...
           go test -coverpkg=./... -coverprofile=profile.cov ./...
           total=$(go tool cover -func profile.cov | grep '^total:' | awk '{print $3}' | sed "s/%//")
           rm profile.cov

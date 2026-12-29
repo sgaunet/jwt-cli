@@ -25,14 +25,10 @@ tasks:
   binary:
     desc: "Build binary"
     cmds:
-      # Mirrors the release build in .goreleaser.yml: -s -w strips the symbol
-      # table and DWARF data, -trimpath keeps local paths out of the binary.
+      # Uses the release build's flags from .goreleaser.yml: -s -w strips the
+      # symbol table and DWARF data, -trimpath keeps local paths out of the binary.
+      # The version is not injected, so "jwt-cli version" reports "development".
       - CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" .
-
-  install:
-    desc: "Install godoc binary"
-    cmds:
-      - go get golang.org/x/tools/cmd/godoc
 
   demo:
     desc: "Generate demo.gif"
@@ -42,10 +38,9 @@ tasks:
       - vhs doc/demo.tape
 
   doc:
-    desc: "Run godoc server"
+    desc: "Serve the package documentation and open it in a browser"
     cmds:
-      - echo http://localhost:6060
-      - godoc -http=:6060
+      - go doc -http ./pkg/cryptojwt
   
   snapshot:
     desc: "Create a snapshot"

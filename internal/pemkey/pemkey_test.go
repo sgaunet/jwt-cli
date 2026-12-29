@@ -3,6 +3,7 @@ package pemkey_test
 import (
 	"encoding/pem"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/sgaunet/jwt-cli/internal/pemkey"
@@ -26,11 +27,13 @@ func TestCheck(t *testing.T) {
 		name          string
 		input         []byte
 		wantEncrypted bool
+		wantCommand   string // the decrypt command the error should suggest
 	}{
 		{
 			name:          "PKCS#8 encrypted block type",
 			input:         encodeBlock("ENCRYPTED PRIVATE KEY", nil),
 			wantEncrypted: true,
+			wantCommand:   "openssl pkey -in key.pem",
 		},
 		{
 			// The legacy form keeps the ordinary block type, which is why the
@@ -41,6 +44,7 @@ func TestCheck(t *testing.T) {
 				"DEK-Info":  "AES-256-CBC,0123456789ABCDEF0123456789ABCDEF",
 			}),
 			wantEncrypted: true,
+			wantCommand:   "openssl rsa -in key.pem",
 		},
 		{
 			name: "legacy Proc-Type header on an EC key",
@@ -49,6 +53,7 @@ func TestCheck(t *testing.T) {
 				"DEK-Info":  "AES-256-CBC,0123456789ABCDEF0123456789ABCDEF",
 			}),
 			wantEncrypted: true,
+			wantCommand:   "openssl ec -in key.pem",
 		},
 		{
 			name: "DEK-Info alone",
@@ -56,6 +61,7 @@ func TestCheck(t *testing.T) {
 				"DEK-Info": "AES-256-CBC,0123456789ABCDEF0123456789ABCDEF",
 			}),
 			wantEncrypted: true,
+			wantCommand:   "openssl rsa -in key.pem",
 		},
 		{
 			name:          "plain PKCS#8 key",
@@ -112,6 +118,10 @@ func TestCheck(t *testing.T) {
 			}
 			if !errors.Is(err, pemkey.ErrEncrypted) {
 				t.Errorf("Check should report ErrEncrypted, got: %v", err)
+			}
+			// The wrong subcommand would fail on the key it is suggested for.
+			if !strings.Contains(err.Error(), tt.wantCommand) {
+				t.Errorf("Check should suggest %q, got: %v", tt.wantCommand, err)
 			}
 		})
 	}

@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"strings"
+
 	"github.com/sgaunet/jwt-cli/pkg/cryptojwt"
 	"github.com/spf13/cobra"
 )
@@ -11,10 +13,6 @@ import (
 type asymmetricKeyVocab struct {
 	// keyType names the algorithm family in prose, e.g. "ECDSA".
 	keyType string
-	// privateKeyPath is the private key path shown in example commands.
-	privateKeyPath string
-	// publicKeyPath is the public key path shown in example commands.
-	publicKeyPath string
 	// encodeKeyTip closes the encode "key required" error with family-specific advice.
 	encodeKeyTip string
 	// decodeKeyTip appends an extra line to the decode "key required" tip, or is
@@ -26,6 +24,26 @@ type asymmetricKeyVocab struct {
 	// names, so the ES commands do not register the flag and reject it as unknown.
 	allowsWeakKeyOptOut bool
 }
+
+// examplePrivateKey returns the private key file "genkeys <alg>" writes, for use
+// in example commands.
+func examplePrivateKey(alg string) string {
+	return strings.ToUpper(alg) + "-private.pem"
+}
+
+// examplePublicKey returns the public key file "genkeys <alg>" writes, for use
+// in example commands.
+func examplePublicKey(alg string) string {
+	return strings.ToUpper(alg) + "-public.pem"
+}
+
+// asymmetricKeyChoiceHelp is the help paragraph on which key a decode command
+// verifies with.
+const asymmetricKeyChoiceHelp = `
+
+You can provide either the public key (recommended, since verifying does not
+need the private one) or the private key. When both are given, the public key is
+used.`
 
 // asymmetricEncoderFunc builds an encoder from a private key file. allowWeakKey
 // is meaningful only for RSA; the ECDSA commands adapt their constructors with
@@ -62,9 +80,7 @@ func ignoreWeakKeyDecoder(
 
 // esKeyVocab describes the ECDSA (ES256/384/512) commands.
 var esKeyVocab = asymmetricKeyVocab{
-	keyType:        "ECDSA",
-	privateKeyPath: "./keys/ec-private.pem",
-	publicKeyPath:  "./keys/ec-public.pem",
+	keyType: "ECDSA",
 	encodeKeyTip: `Tip: ECDSA provides strong security with smaller key sizes compared to RSA.
      ES256 uses P-256 curve, ES384 uses P-384, ES512 uses P-521.`,
 	decodeKeyTip: `
@@ -74,11 +90,9 @@ var esKeyVocab = asymmetricKeyVocab{
 
 // rsKeyVocab describes the RSA (RS256/384/512) commands.
 var rsKeyVocab = asymmetricKeyVocab{
-	keyType:        "RSA",
-	privateKeyPath: "./keys/private.pem",
-	publicKeyPath:  "./keys/public.pem",
+	keyType: "RSA",
 	encodeKeyTip: `Tip: Keep your private key secure and never share it. RSA keys must be at
-     least 2048 bits; pass --allow-weak-key to accept a shorter one for testing.`,
+     least 2048 bits; pass --allow-weak-key to accept 1024 or more for testing.`,
 	decodeKeyTip:        "",
 	allowsWeakKeyOptOut: true,
 }
@@ -102,9 +116,19 @@ func createAsymmetricEncodeCommand(
 			payload := flagWithFallback(cmd, flagPayload, aliasPayload)
 			allowWeakKey := weakKeyOptOut(cmd)
 
+			if payload == "" {
+				return userErrorf(`payload is required
+
+The payload contains the claims (data) to be encoded in the JWT token.
+
+Example usage:
+  jwt-cli encode %s --private-key %s --payload '{"sub":"1234567890","name":"Alice"}'
+
+Tip: Payload must be a JSON object. Common claims include 'sub' (subject), 'exp' (expiration), 'iat' (issued at).`,
+					use, examplePrivateKey(use))
+			}
 			if privateKeyFile == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userErrorf(`Error: private key file is required
+				return userErrorf(`private key file is required
 
 Provide the path to your %s private key file in PEM format for signing the JWT token.
 
@@ -114,19 +138,7 @@ Example usage:
 Generate keys with:
   jwt-cli genkeys %s
 
-%s`, v.keyType, use, v.privateKeyPath, use, v.encodeKeyTip)
-			}
-			if payload == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userErrorf(`Error: payload is required
-
-The payload contains the claims (data) to be encoded in the JWT token.
-
-Example usage:
-  jwt-cli encode %s --private-key %s --payload '{"sub":"1234567890","name":"Alice"}'
-
-Tip: Payload must be valid JSON. Common claims include 'sub' (subject), 'exp' (expiration), 'iat' (issued at).`,
-					use, v.privateKeyPath)
+%s`, v.keyType, use, examplePrivateKey(use), use, v.encodeKeyTip)
 			}
 
 			j := encoder(privateKeyFile, allowWeakKey)
@@ -138,7 +150,7 @@ Tip: Payload must be valid JSON. Common claims include 'sub' (subject), 'exp' (e
 			return nil
 		},
 	}
-	registerAsymmetricEncodeFlags(cmd, v.allowsWeakKeyOptOut)
+	registerAsymmetricEncodeFlags(cmd, v)
 	return cmd
 }
 
@@ -155,7 +167,7 @@ func createAsymmetricDecodeCommand(
 	cmd := &cobra.Command{
 		Use:     use,
 		Short:   short,
-		Long:    long,
+		Long:    long + asymmetricKeyChoiceHelp + jwtClaimsHelp,
 		Example: example,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -169,9 +181,20 @@ func createAsymmetricDecodeCommand(
 				return userError(skewErr.Error())
 			}
 
+			if token == "" {
+				return userErrorf(`token is required
+
+Provide the JWT token string to decode and verify.
+
+Example usage:
+  jwt-cli decode %s --token "eyJhbGci..." --public-key %s
+  jwt-cli decode %s --token "$TOKEN" --public-key %s
+
+Tip: The token is the three-part string (header.payload.signature) produced by the encode command.`,
+					use, examplePublicKey(use), use, examplePublicKey(use))
+			}
 			if privateKeyFile == "" && publicKeyFile == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userErrorf(`Error: key file is required
+				return userErrorf(`key file is required
 
 Provide either a public key file (recommended) or private key file in PEM format to verify the JWT token.
 
@@ -183,20 +206,7 @@ Example usage with private key:
 
 Tip: Use the public key for verification to follow asymmetric cryptography best practices.
      The key must match the one used to encode the token.%s`,
-					use, v.publicKeyPath, use, v.privateKeyPath, v.decodeKeyTip)
-			}
-			if token == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userErrorf(`Error: token is required
-
-Provide the JWT token string to decode and verify.
-
-Example usage:
-  jwt-cli decode %s --token "eyJhbGci..." --public-key %s
-  jwt-cli decode %s --token "$TOKEN" --public-key %s
-
-Tip: The token is the three-part string (header.payload.signature) produced by the encode command.`,
-					use, v.publicKeyPath, use, v.publicKeyPath)
+					use, examplePublicKey(use), use, examplePrivateKey(use), v.decodeKeyTip)
 			}
 
 			validationOpts := cryptojwt.ValidationOptions{
@@ -219,6 +229,6 @@ Tip: The token is the three-part string (header.payload.signature) produced by t
 			return nil
 		},
 	}
-	registerAsymmetricDecodeFlags(cmd, v.allowsWeakKeyOptOut)
+	registerAsymmetricDecodeFlags(cmd, v)
 	return cmd
 }

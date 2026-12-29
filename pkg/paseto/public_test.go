@@ -221,7 +221,7 @@ func TestPublicV3EncoderDecoder(t *testing.T) {
 	t.Run("non-existent key file", func(t *testing.T) {
 		if _, err := paseto.NewPublicV3EncoderFromPrivateKey("/non/existent/file"); err == nil {
 			t.Fatal("Expected error for non-existent file")
-		} else if !strings.Contains(err.Error(), "failed to read private key file") {
+		} else if !strings.Contains(err.Error(), "error reading private key file") {
 			t.Errorf("Expected file read error, got: %v", err)
 		}
 	})
@@ -290,7 +290,7 @@ func TestPublicV2EncoderDecoder(t *testing.T) {
 		}
 		if _, err := encoder.Encode(invalidJSON); err == nil {
 			t.Fatal("Expected error for invalid JSON")
-		} else if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		} else if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected invalid payload error, got: %v", err)
 		}
 	})

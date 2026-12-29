@@ -38,7 +38,6 @@ func TestHSEncodeCommand_Success(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := createHSEncodeCommand(
-				strings.ToUpper(tt.algorithm),
 				tt.algorithm,
 				"Test command",
 				"Test description",
@@ -72,7 +71,6 @@ func TestHSEncodeCommand_Success(t *testing.T) {
 // TestHSEncodeCommand_ComplexPayload tests encoding with complex nested JSON
 func TestHSEncodeCommand_ComplexPayload(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -100,7 +98,6 @@ func TestHSEncodeCommand_MissingSecret(t *testing.T) {
 	t.Setenv(envHSSecret, "") // an exported value would satisfy the command
 
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -125,7 +122,6 @@ func TestHSEncodeCommand_MissingSecret(t *testing.T) {
 // TestHSEncodeCommand_MissingPayload tests error when payload flag is missing
 func TestHSEncodeCommand_MissingPayload(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -150,7 +146,6 @@ func TestHSEncodeCommand_MissingPayload(t *testing.T) {
 // TestHSEncodeCommand_InvalidJSON tests error handling for invalid JSON payload
 func TestHSEncodeCommand_InvalidJSON(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -167,9 +162,7 @@ func TestHSEncodeCommand_InvalidJSON(t *testing.T) {
 		t.Fatal("Expected error for invalid JSON, got nil")
 	}
 
-	// The error should indicate JSON parsing failure
-	errStr := err.Error()
-	if !strings.Contains(errStr, "payload is not a valid JSON") && !strings.Contains(errStr, "encoding failed") {
+	if !strings.Contains(err.Error(), "encoding failed: payload is not a valid JSON object") {
 		t.Errorf("Expected JSON validation error, got: %v", err)
 	}
 }
@@ -186,26 +179,25 @@ func TestHSEncodeCommand_WeakSecret(t *testing.T) {
 			name:        "HS256 requires 32 bytes",
 			constructor: cryptojwt.NewHS256EncoderWithOptions,
 			minBytes:    32,
-			expectError: "secret must be at least 32 bytes",
+			expectError: "weak secret: HS256 requires a minimum of 32 bytes",
 		},
 		{
 			name:        "HS384 requires 48 bytes",
 			constructor: cryptojwt.NewHS384EncoderWithOptions,
 			minBytes:    48,
-			expectError: "secret must be at least 48 bytes",
+			expectError: "weak secret: HS384 requires a minimum of 48 bytes",
 		},
 		{
 			name:        "HS512 requires 64 bytes",
 			constructor: cryptojwt.NewHS512EncoderWithOptions,
 			minBytes:    64,
-			expectError: "secret must be at least 64 bytes",
+			expectError: "weak secret: HS512 requires a minimum of 64 bytes",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name+"_without_flag", func(t *testing.T) {
 			cmd := createHSEncodeCommand(
-				"TEST",
 				"test",
 				"Test",
 				"Test",
@@ -223,14 +215,13 @@ func TestHSEncodeCommand_WeakSecret(t *testing.T) {
 				t.Fatal("Expected error for weak secret, got nil")
 			}
 
-			if !strings.Contains(err.Error(), tt.expectError) && !strings.Contains(err.Error(), "encoding failed") {
-				t.Logf("Note: Error message might be wrapped. Got: %v", err)
+			if !strings.Contains(err.Error(), "encoding failed: "+tt.expectError) {
+				t.Errorf("Expected %q, got: %v", tt.expectError, err)
 			}
 		})
 
 		t.Run(tt.name+"_with_flag", func(t *testing.T) {
 			cmd := createHSEncodeCommand(
-				"TEST",
 				"test",
 				"Test",
 				"Test",
@@ -261,7 +252,6 @@ func TestHSEncodeCommand_WeakSecret(t *testing.T) {
 // Note: This test can be removed when deprecated flags are removed from the CLI
 func TestHSEncodeCommand_DeprecatedPayloadFlag(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -289,7 +279,6 @@ func TestHSEncodeCommand_DeprecatedPayloadFlag(t *testing.T) {
 // Note: This test can be removed when deprecated flags are removed from the CLI
 func TestHSEncodeCommand_DeprecatedSecretFlag(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -316,7 +305,6 @@ func TestHSEncodeCommand_DeprecatedSecretFlag(t *testing.T) {
 // TestHSEncodeCommand_MixedFlags tests mixing new and deprecated flags
 func TestHSEncodeCommand_MixedFlags(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -343,7 +331,6 @@ func TestHSEncodeCommand_MixedFlags(t *testing.T) {
 // TestHSEncodeCommand_EmptyPayload tests error handling for empty payload
 func TestHSEncodeCommand_EmptyPayload(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",
@@ -368,7 +355,6 @@ func TestHSEncodeCommand_EmptyPayload(t *testing.T) {
 // TestHSEncodeCommand_EmptySecret tests error handling for empty secret
 func TestHSEncodeCommand_EmptySecret(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256",
 		"hs256",
 		"Test",
 		"Test",

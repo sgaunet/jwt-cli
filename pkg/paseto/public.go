@@ -66,6 +66,9 @@ func NewPublicV4DecoderFromPublicKey(publicKeyFile string, opts ...Option) (*Pub
 
 // NewPublicV4EncoderFromHex creates a PASETO V4 public encoder/decoder from a
 // hex-encoded Ed25519 private key.
+//
+// It is for callers that hold the key in memory. V2 and V3 have no equivalent:
+// their constructors read a key file.
 func NewPublicV4EncoderFromHex(privateKeyHex string, opts ...Option) (*PublicV4Encoder, error) {
 	keyBytes, err := hex.DecodeString(privateKeyHex)
 	if err != nil {
@@ -137,8 +140,9 @@ type PublicV3Encoder struct {
 // from a NIST P-384 private key file.
 //
 // The file may be a SEC 1 "EC PRIVATE KEY" PEM block (as produced by
-// "openssl ecparam -genkey"), a PKCS#8 "PRIVATE KEY" PEM block (as produced by
-// "openssl genpkey"), or 48 raw key bytes.
+// "openssl ecparam -genkey -noout"), a PKCS#8 "PRIVATE KEY" PEM block (as
+// produced by "openssl genpkey"), or 48 raw key bytes. Without -noout, ecparam
+// writes an "EC PARAMETERS" block first, and the file is rejected.
 func NewPublicV3EncoderFromPrivateKey(privateKeyFile string, opts ...Option) (*PublicV3Encoder, error) {
 	ecKey, rawBytes, err := loadECDSAP384PrivateKey(privateKeyFile)
 	if err != nil {

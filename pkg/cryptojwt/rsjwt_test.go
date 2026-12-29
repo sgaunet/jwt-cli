@@ -61,7 +61,7 @@ func TestRS256EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -217,13 +217,13 @@ func TestRS384EncoderDecoder(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid JSON in decode RS384", func(t *testing.T) {
+	t.Run("invalid JSON in encode RS384", func(t *testing.T) {
 		encoder := cryptojwt.NewRS384Encoder(privateKeyPath)
 		_, err := encoder.Encode(invalidJSON)
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -272,7 +272,7 @@ func TestRS512EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})

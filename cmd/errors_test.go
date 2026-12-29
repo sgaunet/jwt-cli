@@ -27,7 +27,7 @@ func TestValidationErrorsAreReported(t *testing.T) {
 		{
 			name: "hs256 encode without secret",
 			build: func(_ *testing.T) (*cobra.Command, []string) {
-				cmd := createHSEncodeCommand("HS256", "hs256", "Test", "Test", "Test",
+				cmd := createHSEncodeCommand("hs256", "Test", "Test", "Test",
 					cryptojwt.NewHS256EncoderWithOptions)
 				return cmd, []string{"--payload", validPayload}
 			},
@@ -36,7 +36,7 @@ func TestValidationErrorsAreReported(t *testing.T) {
 		{
 			name: "hs256 encode without payload",
 			build: func(_ *testing.T) (*cobra.Command, []string) {
-				cmd := createHSEncodeCommand("HS256", "hs256", "Test", "Test", "Test",
+				cmd := createHSEncodeCommand("hs256", "Test", "Test", "Test",
 					cryptojwt.NewHS256EncoderWithOptions)
 				return cmd, []string{"--secret", hs256Secret}
 			},
@@ -45,7 +45,7 @@ func TestValidationErrorsAreReported(t *testing.T) {
 		{
 			name: "hs256 decode without secret",
 			build: func(_ *testing.T) (*cobra.Command, []string) {
-				cmd := createHSDecodeCommand("HS256", "hs256", "Test", "Test", "Test",
+				cmd := createHSDecodeCommand("hs256", "Test", "Test", "Test",
 					cryptojwt.NewHS256DecoderWithValidation)
 				return cmd, []string{"--token", "header.payload.signature"}
 			},
@@ -54,7 +54,7 @@ func TestValidationErrorsAreReported(t *testing.T) {
 		{
 			name: "hs256 decode without token",
 			build: func(_ *testing.T) (*cobra.Command, []string) {
-				cmd := createHSDecodeCommand("HS256", "hs256", "Test", "Test", "Test",
+				cmd := createHSDecodeCommand("hs256", "Test", "Test", "Test",
 					cryptojwt.NewHS256DecoderWithValidation)
 				return cmd, []string{"--secret", hs256Secret}
 			},
@@ -129,7 +129,7 @@ func TestValidationErrorJSONOutput(t *testing.T) {
 	jsonOutput = true
 	t.Cleanup(func() { jsonOutput = false })
 
-	cmd := createHSEncodeCommand("HS256", "hs256", "Test", "Test", "Test",
+	cmd := createHSEncodeCommand("hs256", "Test", "Test", "Test",
 		cryptojwt.NewHS256EncoderWithOptions)
 
 	out, err := executeCommand(cmd, "--payload", validPayload)

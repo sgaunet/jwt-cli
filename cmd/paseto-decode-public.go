@@ -40,11 +40,27 @@ Claims Validation:
 			privateKeyFile := flagWithFallback(cmd, flagPrivateKey, aliasPrivateKey)
 			publicKeyFile := flagWithFallback(cmd, flagPublicKey, aliasPublicKey)
 			token := flagWithFallback(cmd, flagToken, aliasToken)
-			version := pasetoVersionFlag(cmd)
+			version, err := pasetoVersionFlag(cmd)
+			if err != nil {
+				return userError(err.Error())
+			}
+			validation, err := pasetoValidationOption(cmd)
+			if err != nil {
+				return userError(err.Error())
+			}
 
+			if token == "" {
+				return userError(`token is required
+
+Provide the PASETO token string to decode and verify.
+
+Example usage:
+  jwt-cli paseto decode public --public-key paseto-v4-public.pem --token "$TOKEN"
+
+Tip: The token is the string produced by 'jwt-cli paseto encode public'.`)
+			}
 			if privateKeyFile == "" && publicKeyFile == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userError(`Error: key file is required
+				return userError(`key file is required
 
 Provide either a public key file (recommended) or a private key file to verify the PASETO token.
 
@@ -57,21 +73,10 @@ Example usage with private key:
 Tip: The key must match the one used to encode the token.
      v2 and v4 use Ed25519 keys; v3 uses NIST P-384 keys.`)
 			}
-			if token == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userError(`Error: token is required
 
-Provide the PASETO token string to decode and verify.
-
-Example usage:
-  jwt-cli paseto decode public --public-key paseto-v4-public.pem --token "$TOKEN"
-
-Tip: The token is the string produced by 'jwt-cli paseto encode public'.`)
-			}
-
-			decoder, err := newPublicDecoder(cmd, version, privateKeyFile, publicKeyFile)
+			decoder, err := newPublicCodec(version, privateKeyFile, publicKeyFile, validation)
 			if err != nil {
-				return userError(err.Error())
+				return userErrorf("decoding failed: %v", err)
 			}
 
 			decoded, err := decoder.DecodeWithFooter(token)

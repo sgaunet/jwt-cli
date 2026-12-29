@@ -43,22 +43,24 @@ Key Requirements:
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			payload := flagWithFallback(cmd, flagPayload, aliasPayload)
-			version := pasetoVersionFlag(cmd)
+			version, err := pasetoVersionFlag(cmd)
+			if err != nil {
+				return userError(err.Error())
+			}
+			if err := pasetoKeyInput.checkFlags(cmd); err != nil {
+				return err
+			}
 
 			if payload == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userError(`Error: payload is required
+				return userError(`payload is required
 
 The payload contains the claims (data) to be encoded in the PASETO token.
 
 Example usage:
   jwt-cli paseto encode local --key-file paseto.key --payload '{"user":"alice","role":"admin"}'
 
-Tip: Payload must be valid JSON. The registered claims exp, nbf and iat accept
+Tip: Payload must be a JSON object. The registered claims exp, nbf and iat accept
      an RFC 3339 timestamp or a Unix timestamp.`)
-			}
-			if err := checkPasetoVersion(version); err != nil {
-				return userError(err.Error())
 			}
 
 			key, err := resolvePasetoKey(cmd, false)
@@ -68,7 +70,7 @@ Tip: Payload must be valid JSON. The registered claims exp, nbf and iat accept
 
 			encoder, err := newLocalCodec(version, key)
 			if err != nil {
-				return userError(err.Error())
+				return userErrorf("encoding failed: %v", err)
 			}
 
 			token, err := encoder.Encode(payload)

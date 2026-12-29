@@ -5,7 +5,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func createHSEncodeCommand(_ /* alg */, use, short, long, example string, encoderWithOpts func([]byte, bool) cryptojwt.EncoderDecoder) *cobra.Command {
+func createHSEncodeCommand(use, short, long, example string, encoderWithOpts func([]byte, bool) cryptojwt.EncoderDecoder) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     use,
 		Short:   short,
@@ -16,16 +16,18 @@ func createHSEncodeCommand(_ /* alg */, use, short, long, example string, encode
 			payload := flagWithFallback(cmd, flagPayload, aliasPayload)
 			allowWeakSecret, _ := cmd.Flags().GetBool(flagAllowWeakSecret)
 
+			if err := hsSecretInput.checkFlags(cmd); err != nil {
+				return err
+			}
 			if payload == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userErrorf(`Error: payload is required
+				return userErrorf(`payload is required
 
 The payload contains the claims (data) to be encoded in the JWT token.
 
 Example usage:
   jwt-cli encode %s --secret-file secret.txt --payload '{"user":"alice","role":"admin"}'
 
-Tip: Payload must be valid JSON. Common claims include 'sub' (subject), 'exp' (expiration), 'iat' (issued at).`, use)
+Tip: Payload must be a JSON object. Common claims include 'sub' (subject), 'exp' (expiration), 'iat' (issued at).`, use)
 			}
 
 			secret, err := resolveHSSecret(cmd, use, false)
@@ -48,7 +50,6 @@ Tip: Payload must be valid JSON. Common claims include 'sub' (subject), 'exp' (e
 }
 
 var encodeHS256Cmd = createHSEncodeCommand(
-	"HS256",
 	"hs256",
 	"Encode JWT token using HS256 (HMAC-SHA256) algorithm",
 	`Encode a JSON payload into a JWT token signed with HS256.
@@ -85,7 +86,6 @@ Secret Requirements:
 )
 
 var encodeHS384Cmd = createHSEncodeCommand(
-	"HS384",
 	"hs384",
 	"Encode JWT token using HS384 (HMAC-SHA384) algorithm",
 	`Encode a JSON payload into a JWT token signed with HS384.
@@ -122,7 +122,6 @@ Secret Requirements:
 )
 
 var encodeHS512Cmd = createHSEncodeCommand(
-	"HS512",
 	"hs512",
 	"Encode JWT token using HS512 (HMAC-SHA512) algorithm",
 	`Encode a JSON payload into a JWT token signed with HS512.

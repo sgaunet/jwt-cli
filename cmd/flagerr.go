@@ -9,9 +9,10 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// misplacedFlagError rewrites "unknown flag: --x" when a subcommand of cmd does
-// declare --x, so the report names where the flag belongs instead of denying it
-// exists.
+// misplacedFlagError rewrites "unknown flag: --x" when --x means something one
+// level down, so the report says how to write it instead of denying it exists:
+// either x is itself a subcommand of cmd, as in "jwt-cli --version", or a
+// subcommand of cmd declares --x.
 //
 // Every flag except --json is declared by the leaf command that reads it, which
 // is what makes a wrong-family flag an error rather than a silent no-op. The
@@ -35,7 +36,63 @@ func misplacedFlagError(cmd *cobra.Command, err error) error {
 		return err
 	}
 
-	owners, flag := subcommandsDeclaring(cmd, notExist.GetSpecifiedName())
+	name := notExist.GetSpecifiedName()
+	if sub := subcommandNamed(cmd, name); sub != nil {
+		return fmt.Errorf("%w\n\n%s is a command, not a flag:  %s", err, name, sub.CommandPath())
+	}
+	return withFlagHint(cmd, name, err)
+}
+
+// swallowedCommandError adds the same hint when a flag written before the first
+// subcommand made Cobra lose that subcommand.
+//
+// root does not declare the flag, so Cobra takes the word after it for its value:
+// in "jwt-cli --validate-claims decode hs256" that is decode, and the report is
+// that hs256 is an unknown command. No flag has been parsed by then, so
+// FlagErrorFunc is never called and Execute() has to pass err through here.
+//
+// Any other err is returned unchanged. args are the arguments err came from.
+func swallowedCommandError(root *cobra.Command, args []string, err error) error {
+	// Find fails only when the word it stops at is not a command of root.
+	if _, _, findErr := root.Find(args); findErr == nil {
+		return err
+	}
+	for i, arg := range args[:len(args)-1] {
+		if arg == "--" || !strings.HasPrefix(arg, "-") {
+			return err
+		}
+		name := strings.TrimLeft(arg, "-")
+		if _, known := canonicalFlagName(root, name); known || strings.Contains(name, "=") {
+			continue // Neither takes the next word.
+		}
+		swallowed := subcommandNamed(root, args[i+1])
+		if swallowed == nil {
+			return err
+		}
+		// Look below the command the user named first. When it has no use for the
+		// flag, the whole tree is searched instead, to say which commands do.
+		if owners, _ := subcommandsDeclaring(swallowed, name); len(owners) > 0 {
+			return withFlagHint(swallowed, name, err)
+		}
+		return withFlagHint(root, name, err)
+	}
+	return err
+}
+
+// subcommandNamed returns the direct subcommand of cmd called name, or nil.
+func subcommandNamed(cmd *cobra.Command, name string) *cobra.Command {
+	for _, sub := range cmd.Commands() {
+		if sub.Name() == name {
+			return sub
+		}
+	}
+	return nil
+}
+
+// withFlagHint adds to err the subcommands of cmd that declare the flag called
+// name, or returns it unchanged when none does.
+func withFlagHint(cmd *cobra.Command, name string, err error) error {
+	owners, flag := subcommandsDeclaring(cmd, name)
 	if len(owners) == 0 {
 		return err
 	}
@@ -65,9 +122,10 @@ Every flag except --json belongs to the subcommand that reads it, so
 // by a group's grandchildren is not also declared by its children: the point is
 // to name the level the flag has to follow, not every command that has it.
 //
-// A descendant's Flags() has not been merged with its parents' persistent flags
-// yet - only the command Cobra is executing gets that - so a match here means
-// the descendant declares the flag itself, and --json or --help cannot match.
+// A flag cmd accepts itself is never misplaced, so it matches nothing. That
+// happens for --json alone: version declares its own, with a -j shorthand the
+// rest of the tree lacks, and "jwt-cli -j version" would otherwise be told that
+// --json has to follow version, which "jwt-cli --json version" disproves.
 func subcommandsDeclaring(cmd *cobra.Command, name string) ([]string, string) {
 	prefix := cmd.CommandPath() + " "
 	level := cmd.Commands()
@@ -79,7 +137,7 @@ func subcommandsDeclaring(cmd *cobra.Command, name string) ([]string, string) {
 
 		for _, sub := range level {
 			long, ok := canonicalFlagName(sub, name)
-			if !ok {
+			if !ok || cmd.Flag(long) != nil {
 				next = append(next, sub.Commands()...)
 				continue
 			}

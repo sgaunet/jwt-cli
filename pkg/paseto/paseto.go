@@ -51,13 +51,14 @@ type EncoderDecoder interface {
 
 // Sentinel errors returned by this package. Use errors.Is to test for them.
 var (
-	// ErrInvalidPayload indicates the payload is not valid JSON.
-	ErrInvalidPayload = errors.New("payload is not a valid JSON")
+	// ErrInvalidPayload indicates the payload is not a JSON object: either it is
+	// not JSON at all, or it is some other JSON value such as an array.
+	ErrInvalidPayload = errors.New("payload is not a valid JSON object")
 	// ErrInvalidToken indicates the token is malformed, or its signature or
 	// authentication tag could not be verified with the supplied key.
 	ErrInvalidToken = errors.New("invalid token")
-	// ErrInvalidKey indicates the key could not be parsed, is of the wrong
-	// type or curve, or has the wrong length for the chosen PASETO version.
+	// ErrInvalidKey indicates the key could not be read or parsed, is of the
+	// wrong type or curve, or has the wrong length for the chosen PASETO version.
 	ErrInvalidKey = errors.New("invalid key")
 	// ErrInvalidClaim indicates a registered claim held a value of an
 	// unusable type or format, such as a non-parsable exp.
