@@ -113,6 +113,10 @@ $ jwt-cli decode hs256 --secret "this-secret-has-exactly-32-bytes" --token "eyJh
 > time-based claims `exp`, `nbf` and `iat` unless you pass `--validate-claims`.
 > A successful decode on its own does **not** mean the token is still valid.
 
+One trailing line break (`\n`, `\r\n` or `\r`) is stripped from a JWT given with
+`--token`, so `--token "$(cat token.txt)"` also works for a file with Windows line
+endings. A line break anywhere else makes the token malformed.
+
 ## Supplying the HMAC secret
 
 A secret passed as `--secret "..."` is visible to other local users in `ps` and

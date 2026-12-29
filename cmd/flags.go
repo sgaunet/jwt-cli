@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -105,6 +106,18 @@ func flagWithFallback(cmd *cobra.Command, name, deprecated string) string {
 		value, _ = cmd.Flags().GetString(deprecated) // Check deprecated flag
 	}
 	return value
+}
+
+// jwtTokenFlag reads --token without one trailing line break: LF, CRLF or a lone
+// CR.
+//
+// golang-jwt refuses a line break anywhere in a token, but a token read from a
+// file often ends with one. "$(cat file)" strips the LF of a CRLF and leaves the
+// CR. Neither character belongs to a JWT, so unlike in trimSingleNewline a lone
+// CR cannot be data.
+func jwtTokenFlag(cmd *cobra.Command) string {
+	token := strings.TrimSuffix(flagWithFallback(cmd, flagToken, aliasToken), "\n")
+	return strings.TrimSuffix(token, "\r")
 }
 
 // weakKeyOptOut reports whether --allow-weak-key was given.

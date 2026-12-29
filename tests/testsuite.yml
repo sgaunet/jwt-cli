@@ -1338,6 +1338,18 @@ testcases:
     - result.code ShouldEqual 0
     - result.systemout ShouldContainSubstring {{.EMAIL}}
 
+- name: hs256_token_with_trailing_cr
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      SECRET="this-is-a-valid-32-byte-secret!!"
+      TOKEN=$(go run . encode hs256 --secret "$SECRET" --payload '{ "email": "{{.EMAIL}}" }')
+      go run . decode hs256 --secret "$SECRET" --token "$(printf '%s\r\n' "$TOKEN")"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldContainSubstring {{.EMAIL}}
+
 - name: hs256_secret_from_stdin
   steps:
   - type: exec
