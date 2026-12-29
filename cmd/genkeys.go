@@ -24,7 +24,7 @@ Available algorithms:
 
   # Generate keys by running the output
   $(jwt-cli genkeys rs256)`,
-	ValidArgs: jwtAlgorithms,
+	ValidArgs: keyPairAlgorithms,
 }
 
 // genkeysRecipeOutput is the --json shape of a JWT key-generation recipe.

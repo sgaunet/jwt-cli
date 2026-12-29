@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // TestInvalidSubcommandExitsNonZero is the regression test for the worst of the
@@ -21,6 +23,7 @@ func TestInvalidSubcommandExitsNonZero(t *testing.T) {
 		{"encode with a mistyped algorithm", []string{"encode", "hs257"}},
 		{"decode with a mistyped algorithm", []string{"decode", "hs257"}},
 		{"genkeys with an unknown algorithm", []string{"genkeys", "bogus"}},
+		{"genkeys with an HMAC algorithm", []string{"genkeys", "hs256"}},
 		{"paseto with an unknown verb", []string{"paseto", "bogus"}},
 		{"paseto encode with an unknown purpose", []string{"paseto", "encode", "bogus"}},
 		{"paseto decode with an unknown purpose", []string{"paseto", "decode", "bogus"}},
@@ -37,6 +40,40 @@ func TestInvalidSubcommandExitsNonZero(t *testing.T) {
 				t.Errorf("%v should report an invalid argument, got: %v", tt.args, err)
 			}
 		})
+	}
+}
+
+// TestGroupValidArgsAreSubcommands pins the invariant oneValidSubcommand rests
+// on, for every group in the tree.
+//
+// A ValidArgs entry with no subcommand behind it passes validation and lands in
+// showGroupHelp, so the command prints help and exits 0 having done nothing:
+// "jwt-cli genkeys hs256" did, because genkeys shared encode's algorithm list.
+func TestGroupValidArgsAreSubcommands(t *testing.T) {
+	groups := 0
+
+	var walk func(cmd *cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		if len(cmd.ValidArgs) > 0 {
+			groups++
+		}
+		for _, arg := range cmd.ValidArgs {
+			if found, _, err := cmd.Find([]string{arg}); err != nil || found == cmd {
+				t.Errorf("%q accepts %q, which is not one of its subcommands", cmd.CommandPath(), arg)
+			}
+		}
+		for _, sub := range cmd.Commands() {
+			walk(sub)
+		}
+	}
+	// The groups of this project, not Cobra's own completion command.
+	for _, group := range []*cobra.Command{encodeCmd, decodeCmd, genkeysCmd, pasetoCmd} {
+		walk(group)
+	}
+
+	const wantGroups = 7
+	if groups != wantGroups {
+		t.Errorf("Expected to check %d groups, checked %d", wantGroups, groups)
 	}
 }
 

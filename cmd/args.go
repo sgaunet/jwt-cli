@@ -6,10 +6,17 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// jwtAlgorithms lists the JWT algorithms, for argument validation and shell
-// completion. The encode, decode and genkeys groups all accept the same set.
+// jwtAlgorithms lists the algorithms the encode and decode groups accept, for
+// argument validation and shell completion.
 var jwtAlgorithms = []string{
 	"hs256", "hs384", "hs512",
+	"rs256", "rs384", "rs512",
+	"es256", "es384", "es512",
+}
+
+// keyPairAlgorithms lists the algorithms the genkeys group accepts. The HMAC
+// ones are absent because they use a shared secret, not a key pair.
+var keyPairAlgorithms = []string{
 	"rs256", "rs384", "rs512",
 	"es256", "es384", "es512",
 }
@@ -20,7 +27,8 @@ var jwtAlgorithms = []string{
 // word that matched no subcommand. OnlyValidArgs rejects it against the group's
 // ValidArgs, adding a "Did you mean this?" hint. MaximumNArgs(1) is unreachable
 // while every ValidArgs entry is a real subcommand, and is kept as a cheap
-// invariant.
+// invariant. An entry that is not one would print help and exit 0, so
+// TestGroupValidArgsAreSubcommands pins that there are none.
 var oneValidSubcommand = cobra.MatchAll(cobra.OnlyValidArgs, cobra.MaximumNArgs(1))
 
 // showGroupHelp is the RunE of every command group.

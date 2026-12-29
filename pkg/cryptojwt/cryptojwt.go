@@ -203,6 +203,9 @@ func (d *decoder) DecodeJWT(secret any, signingMethod jwt.SigningMethod, token s
 	if rangeErr := d.checkTimeClaimRange(claims, err); rangeErr != nil {
 		return "", rangeErr
 	}
+	if err == nil {
+		err = d.checkZeroExpiry(claims)
+	}
 	if err != nil {
 		return "", fmt.Errorf("%w: failed to parse token: %w", ErrInvalidToken, err)
 	}

@@ -659,12 +659,27 @@ testcases:
   steps:
   - type: exec
     script: |
+      openssl ecparam -genkey -name prime256v1 -noout -out other-ES256-private.pem
+      openssl ec -in other-ES256-private.pem -pubout -out other-ES256-public.pem 2>/dev/null
       cd ..
-      go run . decode es256 --pubk tests/ES384-public.pem --token '{{.encode_JWT_with_ES256.token}}'
+      go run . decode es256 --public-key tests/other-ES256-public.pem --token '{{.encode_JWT_with_ES256.token}}'
     assertions:
     - result.code ShouldNotEqual 0
     - result.systemerr ShouldContainSubstring token signature is invalid
     - 'result.systemerr ShouldContainSubstring crypto/ecdsa: verification error'
+    - result.systemout ShouldNotContainSubstring {{.EMAIL}}
+
+# A key on another curve is a key problem, and used to be blamed on the token.
+- name: decode_ES256_with_wrong_curve_fails
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      go run . decode es256 --public-key tests/ES384-public.pem --token '{{.encode_JWT_with_ES256.token}}'
+    assertions:
+    - result.code ShouldNotEqual 0
+    - result.systemerr ShouldContainSubstring ES256 requires a NIST P-256 key, got P-384
+    - result.systemerr ShouldNotContainSubstring invalid token
     - result.systemout ShouldNotContainSubstring {{.EMAIL}}
 
 - name: decode_tampered_token_fails
@@ -1177,6 +1192,45 @@ testcases:
     - result.code ShouldNotEqual 0
     - result.systemerr ShouldContainSubstring password-protected
 
+# Follows the advice the encrypted-key error gives, for the encoding where it
+# used to lead to a second refusal: "openssl pkey" writes PKCS#8.
+- name: encode_es256_after_following_the_decrypt_advice
+  steps:
+  - type: exec
+    script: |
+      openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes256 -pass pass:hunter2 -out encrypted-ec-key.pem 2>/dev/null
+      cd ..
+      go run . encode es256 --private-key tests/encrypted-ec-key.pem --payload '{ "email": "{{.EMAIL}}" }'
+    assertions:
+    - result.code ShouldNotEqual 0
+    - result.systemerr ShouldContainSubstring openssl pkey -in key.pem -out key.decrypted.pem
+  - type: exec
+    script: |
+      openssl pkey -in encrypted-ec-key.pem -passin pass:hunter2 -out decrypted-ec-key.pem
+      cd ..
+      TOKEN=$(go run . encode es256 --private-key tests/decrypted-ec-key.pem --payload '{ "email": "{{.EMAIL}}" }')
+      go run . decode es256 --private-key tests/decrypted-ec-key.pem --token "$TOKEN"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldContainSubstring {{.EMAIL}}
+
+# 49 bytes is the length of a raw P-384 public key, which was all that was
+# checked: the CLI panicked, so --json printed no envelope at all.
+- name: paseto_v3_malformed_raw_public_key_fails
+  steps:
+  - type: exec
+    script: |
+      openssl ecparam -genkey -name secp384r1 -noout -out paseto-v3-raw-check.pem
+      printf '%049d' 0 > paseto-v3-malformed-raw.pub
+      cd ..
+      TOKEN=$(go run . paseto encode public --version v3 --private-key tests/paseto-v3-raw-check.pem --payload '{ "email": "{{.EMAIL}}" }')
+      go run . paseto decode public --version v3 --public-key tests/paseto-v3-malformed-raw.pub --token "$TOKEN" --json
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemout ShouldContainSubstring "success": false'
+    - result.systemout ShouldContainSubstring invalid key
+    - result.systemerr ShouldNotContainSubstring panic
+
 # ---------------------------------------------------------------------------
 # genkeys --json.
 #
@@ -1210,6 +1264,19 @@ testcases:
     - 'result.systemout ShouldContainSubstring "public_key_commands"'
     # The commentary belongs to the printed form only.
     - result.systemout ShouldNotContainSubstring Generate private key
+
+# HMAC algorithms have no key pair to generate. This printed help and exited 0,
+# which "eval" would then have run.
+- name: genkeys_hmac_algorithm_fails
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      go run . genkeys hs256
+    assertions:
+    - result.code ShouldNotEqual 0
+    - result.systemout ShouldBeEmpty
+    - result.systemerr ShouldContainSubstring invalid argument
 
 # The JWT recipes had no end-to-end coverage, unlike the PASETO ones above.
 - name: genkeys_es256_recipe_works
