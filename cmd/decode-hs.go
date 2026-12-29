@@ -21,11 +21,6 @@ func createHSDecodeCommand(_ /* alg */, use, short, long, example string, decode
 				return userError(err.Error())
 			}
 
-			secret, err := resolveHSSecret(cmd, use, true)
-			if err != nil {
-				return err
-			}
-			defer clear(secret)
 			if token == "" {
 				//nolint:revive,staticcheck // User-facing error message with proper formatting
 				return userErrorf(`Error: token is required
@@ -33,11 +28,17 @@ func createHSDecodeCommand(_ /* alg */, use, short, long, example string, decode
 Provide the JWT token string to decode and verify.
 
 Example usage:
-  jwt-cli decode %s --token "eyJhbGci..." --secret "your-secret-key"
-  jwt-cli decode %s --token "$TOKEN" --secret "your-secret-key"
+  jwt-cli decode %s --token "eyJhbGci..." --secret-file secret.txt
+  jwt-cli decode %s --token "$TOKEN" --secret-file secret.txt
 
 Tip: The token is the three-part string (header.payload.signature) produced by the encode command.`, use, use)
 			}
+
+			secret, err := resolveHSSecret(cmd, use, true)
+			if err != nil {
+				return err
+			}
+			defer clear(secret)
 
 			validationOpts := cryptojwt.ValidationOptions{
 				ValidateClaims: validateClaims,
@@ -75,20 +76,26 @@ Claims Validation:
   By default, time-based claims (exp, nbf, iat) are not validated for backward
   compatibility. Use --validate-claims to enable validation and reject expired
   or not-yet-valid tokens. Use --clock-skew to allow tolerance for clock differences.`,
-	`  # Decode a token
-  jwt-cli decode hs256 --token "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." --secret "my-32-byte-secret-key-for-hs256"
+	`  # Decode a token with the secret in a file
+  jwt-cli decode hs256 --token "$TOKEN" --secret-file secret.txt
 
-  # Decode token from variable
-  jwt-cli decode hs256 --token "$TOKEN" --secret "my-32-byte-secret-key-for-hs256"
+  # Read the secret from stdin
+  printf '%s' "$SECRET" | jwt-cli decode hs256 --token "$TOKEN" --secret -
+
+  # Read the secret from the environment
+  JWT_CLI_SECRET="$SECRET" jwt-cli decode hs256 --token "$TOKEN"
+
+  # Pass the secret inline (visible in ps and shell history)
+  jwt-cli decode hs256 --token "$TOKEN" --secret 'my-32-byte-secret-key-for-hs256!'
 
   # Decode with claims validation (reject expired tokens)
-  jwt-cli decode hs256 --token "$TOKEN" --secret "my-32-byte-secret-key-for-hs256" --validate-claims
+  jwt-cli decode hs256 --token "$TOKEN" --secret-file secret.txt --validate-claims
 
   # Decode with claims validation and 5-minute clock skew tolerance
-  jwt-cli decode hs256 --token "$TOKEN" --secret "my-32-byte-secret-key-for-hs256" --validate-claims --clock-skew 5m
+  jwt-cli decode hs256 --token "$TOKEN" --secret-file secret.txt --validate-claims --clock-skew 5m
 
   # Decode and extract specific field with jq
-  jwt-cli decode hs256 --token "$TOKEN" --secret "my-32-byte-secret-key-for-hs256" | jq -r '.user'`,
+  jwt-cli decode hs256 --token "$TOKEN" --secret-file secret.txt | jq -r '.user'`,
 	cryptojwt.NewHS256DecoderWithValidation,
 )
 
@@ -109,14 +116,26 @@ Secret Requirements:
 Claims Validation:
   By default, time-based claims (exp, nbf, iat) are not validated. Use
   --validate-claims to enable validation and reject expired tokens.`,
-	`  # Decode a token
-  jwt-cli decode hs384 --token "eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9..." --secret "my-48-byte-secret-key-for-hs384-authentication"
+	`  # Decode a token with the secret in a file
+  jwt-cli decode hs384 --token "$TOKEN" --secret-file secret.txt
 
-  # Decode token from variable
-  jwt-cli decode hs384 --token "$TOKEN" --secret "my-48-byte-secret-key-for-hs384-authentication"
+  # Read the secret from stdin
+  printf '%s' "$SECRET" | jwt-cli decode hs384 --token "$TOKEN" --secret -
 
-  # Decode with claims validation
-  jwt-cli decode hs384 --token "$TOKEN" --secret "my-48-byte-secret-key-for-hs384-authentication" --validate-claims`,
+  # Read the secret from the environment
+  JWT_CLI_SECRET="$SECRET" jwt-cli decode hs384 --token "$TOKEN"
+
+  # Pass the secret inline (visible in ps and shell history)
+  jwt-cli decode hs384 --token "$TOKEN" --secret 'my-48-byte-secret-key-for-hs384-authentication!!'
+
+  # Decode with claims validation (reject expired tokens)
+  jwt-cli decode hs384 --token "$TOKEN" --secret-file secret.txt --validate-claims
+
+  # Decode with claims validation and 5-minute clock skew tolerance
+  jwt-cli decode hs384 --token "$TOKEN" --secret-file secret.txt --validate-claims --clock-skew 5m
+
+  # Decode and extract specific field with jq
+  jwt-cli decode hs384 --token "$TOKEN" --secret-file secret.txt | jq -r '.user'`,
 	cryptojwt.NewHS384DecoderWithValidation,
 )
 
@@ -137,13 +156,25 @@ Secret Requirements:
 Claims Validation:
   By default, time-based claims (exp, nbf, iat) are not validated. Use
   --validate-claims to enable validation and reject expired tokens.`,
-	`  # Decode a token
-  jwt-cli decode hs512 --token "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9..." --secret "my-64-byte-secret-key-for-hs512-that-meets-minimum-requirement"
+	`  # Decode a token with the secret in a file
+  jwt-cli decode hs512 --token "$TOKEN" --secret-file secret.txt
 
-  # Decode token from variable
-  jwt-cli decode hs512 --token "$TOKEN" --secret "my-64-byte-secret-key-for-hs512-that-meets-minimum-requirement"
+  # Read the secret from stdin
+  printf '%s' "$SECRET" | jwt-cli decode hs512 --token "$TOKEN" --secret -
 
-  # Decode with claims validation and clock skew
-  jwt-cli decode hs512 --token "$TOKEN" --secret "my-64-byte-secret-key-for-hs512-that-meets-minimum-requirement" --validate-claims --clock-skew 1m`,
+  # Read the secret from the environment
+  JWT_CLI_SECRET="$SECRET" jwt-cli decode hs512 --token "$TOKEN"
+
+  # Pass the secret inline (visible in ps and shell history)
+  jwt-cli decode hs512 --token "$TOKEN" --secret 'my-64-byte-secret-key-for-hs512-that-meets-minimum-requirement!!'
+
+  # Decode with claims validation (reject expired tokens)
+  jwt-cli decode hs512 --token "$TOKEN" --secret-file secret.txt --validate-claims
+
+  # Decode with claims validation and 5-minute clock skew tolerance
+  jwt-cli decode hs512 --token "$TOKEN" --secret-file secret.txt --validate-claims --clock-skew 5m
+
+  # Decode and extract specific field with jq
+  jwt-cli decode hs512 --token "$TOKEN" --secret-file secret.txt | jq -r '.user'`,
 	cryptojwt.NewHS512DecoderWithValidation,
 )

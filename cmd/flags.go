@@ -22,7 +22,10 @@ const (
 	flagPrivateKey = "private-key"
 	flagPublicKey  = "public-key"
 	flagKey        = "key"
-	flagVersion    = "version"
+	flagKeyFile    = "key-file"
+	//nolint:gosec // G101: an environment variable name, not a credential
+	envPasetoKey = "JWT_CLI_PASETO_KEY"
+	flagVersion  = "version"
 	//nolint:gosec // G101: a flag name, not a credential
 	flagAllowWeakSecret = "allow-weak-secret"
 	flagAllowWeakKey    = "allow-weak-key"
@@ -65,7 +68,8 @@ const (
 	usagePayloadPaseto    = "JSON payload to encode into the PASETO token (e.g., '{\"user\":\"alice\"}')"
 	usagePrivateKeyPaseto = "path to Ed25519 (v2/v4) or P-384 (v3) private key file, PEM or raw"
 	usagePublicKeyPaseto  = "path to Ed25519 (v2/v4) or P-384 (v3) public key file, PEM or raw"
-	usageKeyPaseto        = "hex-encoded 32-byte symmetric key for local tokens"
+	usageKeyPaseto        = "hex-encoded 32-byte symmetric key for local tokens, or '-' to read from stdin (argv values are visible in ps and shell history, prefer --key-file, --key -, or JWT_CLI_PASETO_KEY)"
+	usageKeyFilePaseto    = "path to file containing the hex-encoded symmetric key (a single trailing newline is stripped)"
 	usageVersionPaseto    = "PASETO version (v2, v3, v4)"
 	//nolint:gosec // G101: help text, not a credential
 	usageTokenPaseto = "PASETO token to decode and verify"
@@ -94,7 +98,7 @@ A skew tolerance widens the window a token is accepted in, so it must be zero or
 positive.
 
 Example usage:
-  jwt-cli decode hs256 --token "$TOKEN" --secret "$SECRET" --validate-claims --clock-skew 5m`,
+  jwt-cli decode hs256 --token "$TOKEN" --secret-file secret.txt --validate-claims --clock-skew 5m`,
 			errNegativeClockSkew, skew)
 	}
 	return skew, nil
@@ -150,6 +154,14 @@ func addSecretFlag(cmd *cobra.Command, usage string) {
 func addSecretFileFlag(cmd *cobra.Command) {
 	cmd.Flags().String(flagSecretFile, "", usageSecretFile)
 	_ = cmd.MarkFlagFilename(flagSecretFile)
+}
+
+// addPasetoKeyFlags registers --key and --key-file, the two flags that supply
+// the symmetric key of a local token.
+func addPasetoKeyFlags(cmd *cobra.Command) {
+	cmd.Flags().String(flagKey, "", usageKeyPaseto)
+	cmd.Flags().String(flagKeyFile, "", usageKeyFilePaseto)
+	_ = cmd.MarkFlagFilename(flagKeyFile)
 }
 
 // addPrivateKeyFlag registers --private-key and its deprecated --pk alias.
@@ -221,10 +233,10 @@ func registerAsymmetricDecodeFlags(cmd *cobra.Command, allowWeakKey bool) {
 }
 
 // registerPasetoEncodeLocalFlags declares the flags read by "paseto encode
-// local". Local tokens are symmetric, so they take --key and no key pair.
+// local". Local tokens are symmetric, so they take one shared key and no key pair.
 func registerPasetoEncodeLocalFlags(cmd *cobra.Command) {
 	addPayloadFlag(cmd, usagePayloadPaseto)
-	cmd.Flags().String(flagKey, "", usageKeyPaseto)
+	addPasetoKeyFlags(cmd)
 	addPasetoVersionFlag(cmd)
 }
 
@@ -240,7 +252,7 @@ func registerPasetoEncodePublicFlags(cmd *cobra.Command) {
 // local".
 func registerPasetoDecodeLocalFlags(cmd *cobra.Command) {
 	addTokenFlag(cmd, usageTokenPaseto, "paseto", "txt")
-	cmd.Flags().String(flagKey, "", usageKeyPaseto)
+	addPasetoKeyFlags(cmd)
 	addPasetoVersionFlag(cmd)
 	addClaimsValidationFlags(cmd, usageValidatePaseto)
 }

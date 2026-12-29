@@ -22,7 +22,7 @@ var everyFlagName = []string{
 	flagToken, aliasToken,
 	flagPrivateKey, aliasPrivateKey,
 	flagPublicKey, aliasPublicKey,
-	flagKey,
+	flagKey, flagKeyFile,
 	flagVersion,
 	flagAllowWeakSecret,
 	flagAllowWeakKey,
@@ -82,7 +82,7 @@ func leafFlagCases() []leafFlagCase {
 		{"decode es512", decodeES512Cmd, esDecodeFlags},
 		{
 			"paseto encode local", pasetoEncodeLocalCmd,
-			[]string{flagPayload, aliasPayload, flagKey, flagVersion},
+			[]string{flagPayload, aliasPayload, flagKey, flagKeyFile, flagVersion},
 		},
 		{
 			"paseto encode public", pasetoEncodePublicCmd,
@@ -90,7 +90,7 @@ func leafFlagCases() []leafFlagCase {
 		},
 		{
 			"paseto decode local", pasetoDecodeLocalCmd,
-			[]string{flagToken, aliasToken, flagKey, flagVersion, flagValidateClaims, flagClockSkew},
+			[]string{flagToken, aliasToken, flagKey, flagKeyFile, flagVersion, flagValidateClaims, flagClockSkew},
 		},
 		{
 			"paseto decode public", pasetoDecodePublicCmd,
@@ -188,17 +188,27 @@ func TestEncodeCommandsRejectDecodeOnlyFlags(t *testing.T) {
 	}
 }
 
-// TestSecretFlagUsageDocumentsArgvExposure checks that --secret help text warns
-// operators about process-list and shell-history visibility.
+// TestSecretFlagUsageDocumentsArgvExposure checks that the help text of every flag
+// taking a symmetric key inline warns operators about process-list and
+// shell-history visibility.
 func TestSecretFlagUsageDocumentsArgvExposure(t *testing.T) {
-	for _, cmd := range []*cobra.Command{encodeHS256Cmd, decodeHS256Cmd} {
-		flag := cmd.LocalFlags().Lookup(flagSecret)
+	tests := []struct {
+		cmd  *cobra.Command
+		flag string
+	}{
+		{encodeHS256Cmd, flagSecret},
+		{decodeHS256Cmd, flagSecret},
+		{pasetoEncodeLocalCmd, flagKey},
+		{pasetoDecodeLocalCmd, flagKey},
+	}
+	for _, tt := range tests {
+		flag := tt.cmd.LocalFlags().Lookup(tt.flag)
 		if flag == nil {
-			t.Fatalf("%q missing --%s flag", cmd.Name(), flagSecret)
+			t.Fatalf("%q missing --%s flag", tt.cmd.CommandPath(), tt.flag)
 		}
 		usage := strings.ToLower(flag.Usage)
 		if !strings.Contains(usage, "ps") || !strings.Contains(usage, "history") {
-			t.Errorf("%q --%s usage should document ps and history exposure, got: %q", cmd.Name(), flagSecret, flag.Usage)
+			t.Errorf("%q --%s usage should document ps and history exposure, got: %q", tt.cmd.CommandPath(), tt.flag, flag.Usage)
 		}
 	}
 }

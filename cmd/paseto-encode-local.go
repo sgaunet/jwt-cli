@@ -21,32 +21,30 @@ must be kept confidential. The same key is used to encode and decode.
 
 Key Requirements:
   A hex-encoded 32-byte key, which "openssl rand -hex 32" produces.`,
-		Example: `  # Encode a v4 local token
-  jwt-cli paseto encode local --key "$(openssl rand -hex 32)" --payload '{"user":"alice"}'
+		Example: `  # Generate a key and encode a v4 local token
+  openssl rand -hex 32 > paseto.key
+  jwt-cli paseto encode local --key-file paseto.key --payload '{"user":"alice"}'
+
+  # Read the key from stdin
+  printf '%s' "$KEY" | jwt-cli paseto encode local --key - --payload '{"user":"alice"}'
+
+  # Read the key from the environment
+  JWT_CLI_PASETO_KEY="$KEY" jwt-cli paseto encode local --payload '{"user":"alice"}'
+
+  # Pass the key inline (visible in ps and shell history)
+  jwt-cli paseto encode local --key "$KEY" --payload '{"user":"alice"}'
 
   # Encode with an expiration (RFC 3339 or a Unix timestamp)
-  jwt-cli paseto encode local --key "$KEY" --payload '{"user":"alice","exp":"2030-01-01T00:00:00Z"}'
-  jwt-cli paseto encode local --key "$KEY" --payload '{"user":"alice","exp":1893456000}'
+  jwt-cli paseto encode local --key-file paseto.key --payload '{"user":"alice","exp":"2030-01-01T00:00:00Z"}'
+  jwt-cli paseto encode local --key-file paseto.key --payload '{"user":"alice","exp":1893456000}'
 
   # Encode a v3 local token
-  jwt-cli paseto encode local --version v3 --key "$KEY" --payload '{"user":"alice"}'`,
+  jwt-cli paseto encode local --version v3 --key-file paseto.key --payload '{"user":"alice"}'`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			key, _ := cmd.Flags().GetString(flagKey)
 			payload := flagWithFallback(cmd, flagPayload, aliasPayload)
 			version := pasetoVersionFlag(cmd)
 
-			if key == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userError(`Error: key is required
-
-Local PASETO tokens are encrypted with a symmetric key that must be kept confidential.
-
-Example usage:
-  jwt-cli paseto encode local --key "$(openssl rand -hex 32)" --payload '{"user":"alice"}'
-
-Tip: The key must be hex-encoded and 32 bytes long. Generate one with 'openssl rand -hex 32'.`)
-			}
 			if payload == "" {
 				//nolint:revive,staticcheck // User-facing error message with proper formatting
 				return userError(`Error: payload is required
@@ -54,10 +52,18 @@ Tip: The key must be hex-encoded and 32 bytes long. Generate one with 'openssl r
 The payload contains the claims (data) to be encoded in the PASETO token.
 
 Example usage:
-  jwt-cli paseto encode local --key "$KEY" --payload '{"user":"alice","role":"admin"}'
+  jwt-cli paseto encode local --key-file paseto.key --payload '{"user":"alice","role":"admin"}'
 
 Tip: Payload must be valid JSON. The registered claims exp, nbf and iat accept
      an RFC 3339 timestamp or a Unix timestamp.`)
+			}
+			if err := checkPasetoVersion(version); err != nil {
+				return userError(err.Error())
+			}
+
+			key, err := resolvePasetoKey(cmd, false)
+			if err != nil {
+				return err
 			}
 
 			encoder, err := newLocalCodec(version, key)

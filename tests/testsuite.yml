@@ -1225,3 +1225,200 @@ testcases:
     assertions:
     - result.code ShouldEqual 0
     - result.systemout ShouldContainSubstring {{.EMAIL}}
+
+# ---------------------------------------------------------------------------
+# Symmetric keys supplied outside argv: a file, stdin or the environment.
+#
+# Each round trip decodes with the inline flag, which proves that the source
+# yielded the expected key and not merely the same wrong one twice.
+#
+# These cases neither produce nor consume token vars. The key files match *.key,
+# so they are gitignored and removed by the init case.
+# ---------------------------------------------------------------------------
+
+# echo adds the trailing newline that reading the file has to strip.
+- name: hs256_secret_from_file
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      SECRET="this-is-a-valid-32-byte-secret!!"
+      echo "$SECRET" > tests/hs256-hmac.key
+      TOKEN=$(go run . encode hs256 --secret-file tests/hs256-hmac.key --payload '{ "email": "{{.EMAIL}}" }')
+      go run . decode hs256 --secret "$SECRET" --token "$TOKEN" >/dev/null || exit 1
+      go run . decode hs256 --secret-file tests/hs256-hmac.key --token "$TOKEN"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldContainSubstring {{.EMAIL}}
+
+- name: hs256_secret_from_stdin
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      SECRET="this-is-a-valid-32-byte-secret!!"
+      TOKEN=$(printf '%s' "$SECRET" | go run . encode hs256 --secret - --payload '{ "email": "{{.EMAIL}}" }')
+      go run . decode hs256 --secret "$SECRET" --token "$TOKEN" >/dev/null || exit 1
+      echo "$SECRET" | go run . decode hs256 --secret - --token "$TOKEN"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldContainSubstring {{.EMAIL}}
+
+- name: hs256_secret_from_environment
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      SECRET="this-is-a-valid-32-byte-secret!!"
+      export JWT_CLI_SECRET="$SECRET"
+      TOKEN=$(go run . encode hs256 --payload '{ "email": "{{.EMAIL}}" }')
+      go run . decode hs256 --secret "$SECRET" --token "$TOKEN" >/dev/null || exit 1
+      go run . decode hs256 --token "$TOKEN"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldContainSubstring {{.EMAIL}}
+
+- name: hs256_two_secret_flags_fail
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      SECRET="this-is-a-valid-32-byte-secret!!"
+      echo "$SECRET" > tests/hs256-hmac.key
+      go run . encode hs256 --secret "$SECRET" --secret-file tests/hs256-hmac.key --payload '{ "email": "{{.EMAIL}}" }'
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring mutually exclusive'
+
+# An empty flag is usually an unset shell variable. It must not silently use
+# whatever key the environment holds.
+- name: hs256_empty_secret_flag_ignores_environment
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      SECRET="this-is-a-valid-32-byte-secret!!"
+      export JWT_CLI_SECRET="$SECRET"
+      go run . encode hs256 --secret "" --payload '{ "email": "{{.EMAIL}}" }'
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring secret is required'
+
+# Input errors have to be reported before stdin is read, or the command waits
+# for a key it will never use. With stdin empty, reading it first would report
+# a missing secret instead, so the message shows the order without a timeout.
+- name: hs256_missing_payload_reported_before_stdin
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      go run . encode hs256 --secret - </dev/null
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring payload is required'
+
+- name: hs256_missing_token_reported_before_stdin
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      go run . decode hs256 --secret - </dev/null
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring token is required'
+
+# echo adds the trailing newline that reading the file has to strip.
+- name: paseto_local_key_from_file
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      KEY=$(openssl rand -hex 32)
+      echo "$KEY" > tests/paseto-local.key
+      TOKEN=$(go run . paseto encode local --key-file tests/paseto-local.key --payload '{ "email": "{{.EMAIL}}" }')
+      go run . paseto decode local --key "$KEY" --token "$TOKEN" >/dev/null || exit 1
+      go run . paseto decode local --key-file tests/paseto-local.key --token "$TOKEN"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldContainSubstring {{.EMAIL}}
+
+- name: paseto_local_key_from_stdin
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      KEY=$(openssl rand -hex 32)
+      TOKEN=$(printf '%s' "$KEY" | go run . paseto encode local --key - --payload '{ "email": "{{.EMAIL}}" }')
+      go run . paseto decode local --key "$KEY" --token "$TOKEN" >/dev/null || exit 1
+      echo "$KEY" | go run . paseto decode local --key - --token "$TOKEN"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldContainSubstring {{.EMAIL}}
+
+- name: paseto_local_key_from_environment
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      KEY=$(openssl rand -hex 32)
+      export JWT_CLI_PASETO_KEY="$KEY"
+      TOKEN=$(go run . paseto encode local --payload '{ "email": "{{.EMAIL}}" }')
+      go run . paseto decode local --key "$KEY" --token "$TOKEN" >/dev/null || exit 1
+      go run . paseto decode local --token "$TOKEN"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldContainSubstring {{.EMAIL}}
+
+- name: paseto_local_two_key_flags_fail
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      KEY=$(openssl rand -hex 32)
+      echo "$KEY" > tests/paseto-local.key
+      go run . paseto encode local --key "$KEY" --key-file tests/paseto-local.key --payload '{ "email": "{{.EMAIL}}" }'
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring mutually exclusive'
+
+- name: paseto_local_empty_key_flag_ignores_environment
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      KEY=$(openssl rand -hex 32)
+      export JWT_CLI_PASETO_KEY="$KEY"
+      go run . paseto encode local --key "" --payload '{ "email": "{{.EMAIL}}" }'
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring key is required'
+
+- name: paseto_local_missing_payload_reported_before_stdin
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      go run . paseto encode local --key - </dev/null
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring payload is required'
+
+- name: paseto_local_missing_token_reported_before_stdin
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      go run . paseto decode local --key - </dev/null
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring token is required'
+
+- name: paseto_local_unsupported_version_reported_before_stdin
+  steps:
+  - type: exec
+    script: |
+      cd ..
+      go run . paseto encode local --version v9 --key - --payload '{ "email": "{{.EMAIL}}" }' </dev/null
+    assertions:
+    - result.code ShouldNotEqual 0
+    - 'result.systemerr ShouldContainSubstring unsupported PASETO version'
