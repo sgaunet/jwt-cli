@@ -10,9 +10,27 @@ import (
 )
 
 // trimSingleNewline removes at most one trailing LF or CRLF sequence.
+//
+// A CR is only part of a newline when an LF follows it. On its own it is key
+// material - a random binary secret may well end in 0x0D - so it is kept.
 func trimSingleNewline(data []byte) []byte {
-	data = bytes.TrimSuffix(data, []byte("\n"))
-	return bytes.TrimSuffix(data, []byte("\r"))
+	if rest, ok := bytes.CutSuffix(data, []byte("\n")); ok {
+		return bytes.TrimSuffix(rest, []byte("\r"))
+	}
+	return data
+}
+
+// readSecretFile reads path under keyfile.MaxSize. An empty path yields no data
+// rather than an error, so the caller reports it as a missing secret.
+func readSecretFile(path string) ([]byte, error) {
+	if path == "" {
+		return nil, nil
+	}
+	data, err := keyfile.Read(path)
+	if err != nil {
+		return nil, userErrorf("failed to read secret file: %v", err)
+	}
+	return trimSingleNewline(data), nil
 }
 
 // readBoundedStdin reads from cmd's stdin under keyfile.MaxSize.
@@ -62,51 +80,37 @@ Tip: Use a strong secret. HS256 requires at least 32 bytes, HS384 requires 48 by
 
 // resolveHSSecret loads the HMAC secret from --secret-file, stdin (--secret -),
 // --secret, or the JWT_CLI_SECRET environment variable.
+//
+// The source is chosen by which flag was given, not by which value is non-empty:
+// an explicitly empty flag, typically an unset shell variable, is an error
+// rather than a fallback to the environment.
 func resolveHSSecret(cmd *cobra.Command, use string, forDecode bool) ([]byte, error) {
 	secret := flagWithFallback(cmd, flagSecret, aliasSecret)
 	secretFile, _ := cmd.Flags().GetString(flagSecretFile)
 	secretChanged := cmd.Flags().Changed(flagSecret) || cmd.Flags().Changed(aliasSecret)
 	secretFileChanged := cmd.Flags().Changed(flagSecretFile)
 
-	if (secret != "" || secretChanged) && (secretFile != "" || secretFileChanged) {
+	if secretChanged && secretFileChanged {
 		return nil, userError("Error: --secret and --secret-file are mutually exclusive; specify only one secret source")
 	}
 
-	if secretFileChanged {
-		if secretFile == "" {
-			return nil, missingHSSecretError(use, forDecode)
-		}
-		data, err := keyfile.Read(secretFile)
-		if err != nil {
-			return nil, userErrorf("failed to read secret file: %v", err)
-		}
-		data = trimSingleNewline(data)
-		if len(data) == 0 {
-			return nil, missingHSSecretError(use, forDecode)
-		}
-		return data, nil
+	var data []byte
+	var err error
+	switch {
+	case secretFileChanged:
+		data, err = readSecretFile(secretFile)
+	case secret == "-":
+		data, err = readBoundedStdin(cmd)
+	case secretChanged:
+		data = []byte(secret)
+	default:
+		data = []byte(os.Getenv(envHSSecret))
 	}
-
-	if secret == "-" {
-		data, err := readBoundedStdin(cmd)
-		if err != nil {
-			return nil, err
-		}
-		if len(data) == 0 {
-			return nil, missingHSSecretError(use, forDecode)
-		}
-		return data, nil
+	if err != nil {
+		return nil, err
 	}
-
-	if secret != "" {
-		return []byte(secret), nil
+	if len(data) == 0 {
+		return nil, missingHSSecretError(use, forDecode)
 	}
-
-	if !secretChanged {
-		if envVal := os.Getenv(envHSSecret); envVal != "" {
-			return []byte(envVal), nil
-		}
-	}
-
-	return nil, missingHSSecretError(use, forDecode)
+	return data, nil
 }

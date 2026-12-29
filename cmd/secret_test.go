@@ -80,6 +80,34 @@ func TestHSSecretFileRoundTrip(t *testing.T) {
 	}
 }
 
+// TestTrimSingleNewline pins what counts as the trailing newline. Every other
+// byte is key material, so removing one more would sign with a different key
+// than the source holds.
+func TestTrimSingleNewline(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "", want: ""},
+		{name: "no newline", in: "x", want: "x"},
+		{name: "LF", in: "x\n", want: "x"},
+		{name: "CRLF", in: "x\r\n", want: "x"},
+		{name: "lone CR is kept", in: "x\r", want: "x\r"},
+		{name: "only the last LF", in: "x\n\n", want: "x\n"},
+		{name: "only the last CRLF", in: "x\r\n\r\n", want: "x\r\n"},
+		{name: "CR after LF is kept", in: "x\n\r", want: "x\n\r"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := string(trimSingleNewline([]byte(tt.in))); got != tt.want {
+				t.Errorf("trimSingleNewline(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHSSecretFileErrors(t *testing.T) {
 	t.Run("missing file", func(t *testing.T) {
 		_, err := executeCommand(newTestHS256EncodeCmd(),
@@ -192,17 +220,21 @@ func TestHSSecretEnvVar(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit empty --secret does not fall back to env", func(t *testing.T) {
-		t.Setenv(envHSSecret, hs256Secret)
+	// The typical cause is an unset shell variable (--secret "$UNSET"), which
+	// must not silently sign with whatever the environment holds.
+	for _, flag := range []string{flagSecret, aliasSecret, flagSecretFile} {
+		t.Run("explicit empty --"+flag+" does not fall back to env", func(t *testing.T) {
+			t.Setenv(envHSSecret, hs256Secret)
 
-		_, err := executeCommand(newTestHS256EncodeCmd(),
-			"--payload", validPayload,
-			"--secret", "",
-		)
-		if err == nil || !strings.Contains(err.Error(), "secret is required") {
-			t.Fatalf("expected secret is required error, got: %v", err)
-		}
-	})
+			_, err := executeCommand(newTestHS256EncodeCmd(),
+				"--payload", validPayload,
+				"--"+flag, "",
+			)
+			if err == nil || !strings.Contains(err.Error(), "secret is required") {
+				t.Fatalf("expected secret is required error, got: %v", err)
+			}
+		})
+	}
 
 	t.Run("explicit --secret-file overrides env", func(t *testing.T) {
 		t.Setenv(envHSSecret, "different-secret-that-is-also-32-bytes!!")
