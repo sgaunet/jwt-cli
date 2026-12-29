@@ -15,6 +15,14 @@ func TestMalformedTokens(t *testing.T) {
 	secret := []byte("test-secret-key-for-hs256-32bytes")
 	decoder := cryptojwt.NewHS256DecoderWithOptions(secret, true)
 
+	// The whitespace cases damage a token that is otherwise valid, so that the
+	// whitespace is what gets them rejected.
+	validToken, err := decoder.Encode(validPayload)
+	if err != nil {
+		t.Fatalf("Failed to encode: %v", err)
+	}
+	header, rest, _ := strings.Cut(validToken, ".")
+
 	tests := []struct {
 		name    string
 		token   string
@@ -64,14 +72,14 @@ func TestMalformedTokens(t *testing.T) {
 			errMsg:  "token",
 		},
 		{
-			name:    "token with whitespace",
-			token:   "header.payload.signature ",
+			name:    "valid token with a trailing space",
+			token:   validToken + " ",
 			wantErr: true,
 			errMsg:  "token",
 		},
 		{
-			name:    "token with newlines",
-			token:   "header.payload.\nsignature",
+			name:    "valid token with a newline after the header",
+			token:   header + ".\n" + rest,
 			wantErr: true,
 			errMsg:  "token",
 		},
@@ -601,7 +609,7 @@ func TestInvalidJSONStructures(t *testing.T) {
 			if err == nil {
 				t.Errorf("Expected error for invalid JSON: %s", tt.name)
 			}
-			if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+			if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 				t.Errorf("Expected JSON error, got: %v", err)
 			}
 		})

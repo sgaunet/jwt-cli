@@ -5,11 +5,20 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func createHSDecodeCommand(_ /* alg */, use, short, long, example string, decoderWithValidation func([]byte, bool, cryptojwt.ValidationOptions) cryptojwt.EncoderDecoder) *cobra.Command {
+// jwtClaimsHelp is the help section on claims validation, which every JWT decode
+// command ends with.
+const jwtClaimsHelp = `
+
+Claims Validation:
+  By default, time-based claims (exp, nbf, iat) are not validated, so an expired
+  token still decodes. Use --validate-claims to reject expired or not-yet-valid
+  tokens, and --clock-skew to allow tolerance for clock differences.`
+
+func createHSDecodeCommand(use, short, long, example string, decoderWithValidation func([]byte, bool, cryptojwt.ValidationOptions) cryptojwt.EncoderDecoder) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     use,
 		Short:   short,
-		Long:    long,
+		Long:    long + jwtClaimsHelp,
 		Example: example,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -20,10 +29,12 @@ func createHSDecodeCommand(_ /* alg */, use, short, long, example string, decode
 			if err != nil {
 				return userError(err.Error())
 			}
+			if err := hsSecretInput.checkFlags(cmd); err != nil {
+				return err
+			}
 
 			if token == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userErrorf(`Error: token is required
+				return userErrorf(`token is required
 
 Provide the JWT token string to decode and verify.
 
@@ -59,7 +70,6 @@ Tip: The token is the three-part string (header.payload.signature) produced by t
 }
 
 var decodeHS256Cmd = createHSDecodeCommand(
-	"HS256",
 	"hs256",
 	"Decode JWT token using HS256 (HMAC-SHA256) algorithm",
 	`Decode and verify a JWT token signed with HS256.
@@ -70,12 +80,7 @@ to encode the token must be provided to verify and decode it.
 Secret Requirements:
   HS256 requires a minimum of 32 bytes (256 bits) for the secret according
   to RFC 7518 Section 3.2. Use --allow-weak-secret flag to bypass validation
-  for testing purposes only.
-
-Claims Validation:
-  By default, time-based claims (exp, nbf, iat) are not validated for backward
-  compatibility. Use --validate-claims to enable validation and reject expired
-  or not-yet-valid tokens. Use --clock-skew to allow tolerance for clock differences.`,
+  for testing purposes only.`,
 	`  # Decode a token with the secret in a file
   jwt-cli decode hs256 --token "$TOKEN" --secret-file secret.txt
 
@@ -100,7 +105,6 @@ Claims Validation:
 )
 
 var decodeHS384Cmd = createHSDecodeCommand(
-	"HS384",
 	"hs384",
 	"Decode JWT token using HS384 (HMAC-SHA384) algorithm",
 	`Decode and verify a JWT token signed with HS384.
@@ -111,11 +115,7 @@ to encode the token must be provided to verify and decode it.
 Secret Requirements:
   HS384 requires a minimum of 48 bytes (384 bits) for the secret according
   to RFC 7518 Section 3.2. Use --allow-weak-secret flag to bypass validation
-  for testing purposes only.
-
-Claims Validation:
-  By default, time-based claims (exp, nbf, iat) are not validated. Use
-  --validate-claims to enable validation and reject expired tokens.`,
+  for testing purposes only.`,
 	`  # Decode a token with the secret in a file
   jwt-cli decode hs384 --token "$TOKEN" --secret-file secret.txt
 
@@ -140,7 +140,6 @@ Claims Validation:
 )
 
 var decodeHS512Cmd = createHSDecodeCommand(
-	"HS512",
 	"hs512",
 	"Decode JWT token using HS512 (HMAC-SHA512) algorithm",
 	`Decode and verify a JWT token signed with HS512.
@@ -151,11 +150,7 @@ to encode the token must be provided to verify and decode it.
 Secret Requirements:
   HS512 requires a minimum of 64 bytes (512 bits) for the secret according
   to RFC 7518 Section 3.2. Use --allow-weak-secret flag to bypass validation
-  for testing purposes only.
-
-Claims Validation:
-  By default, time-based claims (exp, nbf, iat) are not validated. Use
-  --validate-claims to enable validation and reject expired tokens.`,
+  for testing purposes only.`,
 	`  # Decode a token with the secret in a file
   jwt-cli decode hs512 --token "$TOKEN" --secret-file secret.txt
 

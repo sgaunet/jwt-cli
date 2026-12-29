@@ -54,7 +54,7 @@ func TestLocalV4EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -267,7 +267,7 @@ func TestPublicV4EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -318,7 +318,7 @@ func TestPublicV4EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for non-existent file")
 		}
-		if !strings.Contains(err.Error(), "failed to read private key file") {
+		if !strings.Contains(err.Error(), "error reading private key file") {
 			t.Errorf("Expected file read error, got: %v", err)
 		}
 
@@ -326,7 +326,7 @@ func TestPublicV4EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for non-existent file")
 		}
-		if !strings.Contains(err.Error(), "failed to read public key file") {
+		if !strings.Contains(err.Error(), "error reading public key file") {
 			t.Errorf("Expected file read error, got: %v", err)
 		}
 	})

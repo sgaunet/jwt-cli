@@ -21,10 +21,10 @@ type CommandOutput struct {
 	// currently the key-generation recipes emitted by genkeys
 	Data any `json:"data,omitempty"`
 
-	// Claims holds the decoded JWT claims/payload
+	// Claims holds the claims of a decoded JWT or PASETO token
 	Claims any `json:"claims,omitempty"`
 
-	// Token holds the encoded JWT token string
+	// Token holds the encoded JWT or PASETO token string
 	Token string `json:"token,omitempty"`
 
 	// Footer holds a decoded PASETO token's footer, which the format
@@ -38,6 +38,11 @@ type CommandOutput struct {
 // jsonFlagArg is the long form of --json as it appears in os.Args.
 const jsonFlagArg = "--json"
 
+// errorPrefix introduces every error printed as plain text. It belongs to that
+// rendering alone: a message never carries it, so the JSON "error" field stays
+// free of it.
+const errorPrefix = "Error: "
+
 // wantsJSONOutput reports whether raw arguments ask for JSON output.
 //
 // Cobra abandons a command at the first flag it cannot parse, and reports an
@@ -48,23 +53,41 @@ const jsonFlagArg = "--json"
 //
 // pflag's rules are mirrored: "--" ends flag parsing, and the last occurrence
 // wins. An unparseable value is ignored, since Cobra reports that itself.
+//
+// The -j shorthand counts only after the word "version", the one command that
+// declares it.
 func wantsJSONOutput(args []string) bool {
 	want := false
+	command := ""
 	for _, arg := range args {
 		if arg == "--" {
 			break
 		}
-		if arg == jsonFlagArg {
-			want = true
+		if !strings.HasPrefix(arg, "-") {
+			if command == "" {
+				command = arg
+			}
 			continue
 		}
-		if value, ok := strings.CutPrefix(arg, jsonFlagArg+"="); ok {
-			if parsed, err := strconv.ParseBool(value); err == nil {
-				want = parsed
-			}
+
+		name, value, hasValue := strings.Cut(arg, "=")
+		if name != jsonFlagArg && (command != versionCmdName || !isJSONShorthand(name)) {
+			continue
+		}
+		if !hasValue {
+			want = true
+		} else if parsed, err := strconv.ParseBool(value); err == nil {
+			want = parsed
 		}
 	}
 	return want
+}
+
+// isJSONShorthand reports whether arg is -j, alone or grouped with the other
+// shorthands of the version command, as in -sj. Those are all boolean, so none
+// of them can take the rest of the group as its value.
+func isJSONShorthand(arg string) bool {
+	return !strings.HasPrefix(arg, "--") && strings.Contains(arg, "j")
 }
 
 // output writes the command result to stdout in either JSON or human-readable format.
@@ -93,7 +116,7 @@ func outputJSON(out CommandOutput) {
 // outputHumanReadable writes the output in human-readable format.
 func outputHumanReadable(out CommandOutput) {
 	if out.Error != "" {
-		fmt.Fprintln(os.Stderr, out.Error)
+		fmt.Fprintln(os.Stderr, errorPrefix+out.Error)
 		return
 	}
 	if out.Token != "" {
@@ -103,7 +126,7 @@ func outputHumanReadable(out CommandOutput) {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(out.Claims); err != nil {
-			fmt.Fprintf(os.Stderr, "failed to encode claims: %s\n", err)
+			fmt.Fprintf(os.Stderr, "%sfailed to encode claims: %s\n", errorPrefix, err)
 		}
 	}
 	// Only a PASETO token can carry a footer, and only when it has one, so this

@@ -7,7 +7,7 @@ import (
 // encodeCmd represents the encode command.
 var encodeCmd = &cobra.Command{
 	Use:       "encode <algorithm>",
-	Short:     "encode JWT token",
-	Long:      `encode JWT token`,
+	Short:     "Encode a JWT token",
+	Long:      `Encode a JSON payload into a signed JWT token.`,
 	ValidArgs: jwtAlgorithms,
 }

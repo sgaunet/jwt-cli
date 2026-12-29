@@ -15,7 +15,7 @@ import (
 // shell, and tests/testsuite.yml runs
 // eval "$(jwt-cli paseto genkeys v3 | grep '^openssl' | tail -2)". An exact
 // comparison here fails in seconds, where the integration suite would take
-// minutes to notice - and would only notice for the three PASETO versions.
+// minutes to notice - and it runs only es256 and the three PASETO recipes.
 func TestGenkeysPlainOutputIsStable(t *testing.T) {
 	cases := []struct {
 		name string
@@ -43,7 +43,7 @@ openssl rsa -in RS512-private.pem -pubout -outform PEM -out RS512-public.pem
 		{"paseto v4", pasetoGenkeysV4Cmd, `# PASETO v4 Key Generation
 
 # Generate local (symmetric) key (32 bytes)
-openssl rand -hex 32
+openssl rand -hex 32 > paseto.key
 
 # Generate public (asymmetric) key pair (Ed25519)
 # Generate private key
@@ -54,7 +54,7 @@ openssl pkey -in paseto-v4-private.pem -pubout -out paseto-v4-public.pem
 		{"paseto v2", pasetoGenkeysV2Cmd, `# PASETO v2 Key Generation
 
 # Generate local (symmetric) key (32 bytes)
-openssl rand -hex 32
+openssl rand -hex 32 > paseto.key
 
 # Generate public (asymmetric) key pair (Ed25519)
 # Generate private key
@@ -65,7 +65,7 @@ openssl pkey -in paseto-v2-private.pem -pubout -out paseto-v2-public.pem
 		{"paseto v3", pasetoGenkeysV3Cmd, `# PASETO v3 Key Generation
 
 # Generate local (symmetric) key (32 bytes)
-openssl rand -hex 32
+openssl rand -hex 32 > paseto.key
 
 # Generate public (asymmetric) key pair (P-384)
 # Generate private key

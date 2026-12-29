@@ -30,12 +30,12 @@ type pasetoRecipeOutput struct {
 	PublicKeyCommands []string `json:"public_key_commands"`
 }
 
-// pasetoLocalKeyCommand generates the symmetric key that local tokens use. It is
-// the same for every version.
-const pasetoLocalKeyCommand = "openssl rand -hex 32"
+// pasetoLocalKeyCommand generates the symmetric key that local tokens use, in the
+// file every --key-file example reads. It is the same for every version.
+const pasetoLocalKeyCommand = "openssl rand -hex 32 > paseto.key"
 
 // pasetoRecipeLines renders the printed recipe: commentary interleaved with the
-// commands, exactly as it has always been emitted.
+// commands.
 //
 // The integration suite runs
 // eval "$(jwt-cli paseto genkeys v3 | grep '^openssl' | tail -2)", so both the
@@ -71,7 +71,7 @@ func createPasetoGenkeysCommand(version, keyType, long string, recipe pasetoKeyR
   jwt-cli paseto genkeys %s
 
   # Execute the commands directly
-  $(jwt-cli paseto genkeys %s)`, version, version),
+  eval "$(jwt-cli paseto genkeys %s)"`, version, version),
 		Args: cobra.NoArgs,
 		Run: func(_ *cobra.Command, _ []string) {
 			outputRecipe(pasetoRecipeOutput{
@@ -88,10 +88,12 @@ func createPasetoGenkeysCommand(version, keyType, long string, recipe pasetoKeyR
 func ed25519GenkeysLong(version string) string {
 	return fmt.Sprintf(`Print OpenSSL commands to generate keys for PASETO %s tokens.
 
-Local tokens use a hex-encoded 32-byte symmetric key.
+Local tokens use a hex-encoded 32-byte symmetric key, written to paseto.key.
 Public tokens use an Ed25519 key pair in PEM format:
   - paseto-%s-private.pem: private key for signing
-  - paseto-%s-public.pem:  public key for verification`, version, version, version)
+  - paseto-%s-public.pem:  public key for verification
+
+Running the commands replaces any of these files that already exist.`, version, version, version)
 }
 
 // ed25519GenkeysRecipe builds the OpenSSL commands for an Ed25519 key pair.
@@ -114,13 +116,15 @@ var pasetoGenkeysV3Cmd = createPasetoGenkeysCommand(
 	pasetoV3, "P-384",
 	`Print OpenSSL commands to generate keys for PASETO v3 tokens.
 
-Local tokens use a hex-encoded 32-byte symmetric key.
+Local tokens use a hex-encoded 32-byte symmetric key, written to paseto.key.
 Public tokens use a NIST P-384 key pair in PEM format:
   - paseto-v3-private.pem: private key for signing
   - paseto-v3-public.pem:  public key for verification
 
-Both the SEC 1 encoding shown below and the PKCS#8 encoding produced by
-"openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384" are accepted.`,
+Running the commands replaces any of these files that already exist.
+
+The private key is in SEC 1 encoding. The PKCS#8 encoding produced by
+"openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384" is accepted too.`,
 	pasetoKeyRecipe{
 		privateKeyCommand: "openssl ecparam -genkey -name secp384r1 -noout -out paseto-v3-private.pem",
 		publicKeyCommand:  "openssl ec -in paseto-v3-private.pem -pubout -out paseto-v3-public.pem",

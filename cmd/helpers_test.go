@@ -9,22 +9,76 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/spf13/cobra"
 )
 
-// executeCommand executes a Cobra command and captures stdout/stderr.
-// This helper allows testing command execution without running the full CLI.
+// envRunCLI makes the test binary run the CLI instead of the tests. See runCLI.
+const envRunCLI = "JWT_CLI_TEST_RUN_CLI"
+
+// TestMain lets the test binary stand in for the jwt-cli binary, so that runCLI
+// can test Execute(), which exits the process, without a separate build.
+func TestMain(m *testing.M) {
+	if os.Getenv(envRunCLI) != "" {
+		Execute()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// cliResult is what one run of the program produced.
+type cliResult struct {
+	stdout   string
+	stderr   string
+	exitCode int
+}
+
+// runCLI runs jwt-cli with args in a process of its own. Unlike executeRoot it
+// starts from a clean command tree every time and reports the real exit code, so
+// it suits success paths as well as failures. The environment is inherited.
+func runCLI(t *testing.T, args ...string) cliResult {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("Failed to locate the test binary: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(exe, args...)
+	cmd.Env = append(os.Environ(),
+		envRunCLI+"=1",
+		// Keeps "go test -cover" from warning on stderr.
+		"GOCOVERDIR="+t.TempDir(),
+		// Under "go test -race" every process sleeps for a second as it exits,
+		// unless told not to.
+		"GORACE=atexit_sleep_ms=0 "+os.Getenv("GORACE"),
+	)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			t.Fatalf("Failed to run the CLI: %v", err)
+		}
+	}
+	return cliResult{stdout.String(), stderr.String(), cmd.ProcessState.ExitCode()}
+}
+
+// executeCommand executes a detached Cobra command and returns what it wrote to
+// stdout, plus any usage text. This helper allows testing a command without
+// running the full CLI.
 //
 // Note: Since the actual commands use fmt.Println (which writes to os.Stdout)
 // instead of cmd.OutOrStdout(), we need to temporarily redirect os.Stdout
-// to capture the output.
-//
-//nolint:unused // Shared test helper used across multiple test files
+// to capture the output. Error messages go straight to os.Stderr and are not
+// captured: check the returned error, or use captureStderr.
 func executeCommand(cmd *cobra.Command, args ...string) (string, error) {
 	// Create a pipe to capture stdout
 	oldStdout := os.Stdout
@@ -64,11 +118,9 @@ func executeCommand(cmd *cobra.Command, args ...string) (string, error) {
 // instead of the args set on the child. Root is not runnable, so that returns
 // help text and a nil error, and an assertion on the child never runs.
 //
-// Use it for error paths only. rootCmd is a package-level singleton and Cobra
-// retains parsed flag values on a command, so a happy-path run here leaks state
-// into later tests.
-//
-//nolint:unused // Shared test helper used across multiple test files
+// rootCmd is a package-level singleton and Cobra retains parsed flag values on a
+// command, so a run that sets flags leaks them into later tests. Use it for
+// error paths and for bare groups, which set none, and runCLI for the rest.
 func executeRoot(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 
@@ -109,8 +161,6 @@ func executeRoot(t *testing.T, args ...string) (string, error) {
 
 // createTempFile creates a temporary file with given content.
 // The file is created in t.TempDir() and will be automatically cleaned up.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func createTempFile(t *testing.T, content []byte) string {
 	t.Helper()
 	tmpFile, err := os.CreateTemp(t.TempDir(), "test-*.pem")
@@ -128,8 +178,6 @@ func createTempFile(t *testing.T, content []byte) string {
 
 // generateRSAKeyPair generates a test RSA key pair and returns file paths.
 // Both private and public keys are written to temporary files in PEM format.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func generateRSAKeyPair(t *testing.T) (string, string) {
 	t.Helper()
 	return generateRSAKeyPairWithBits(t, testRSAKeySize)
@@ -137,8 +185,6 @@ func generateRSAKeyPair(t *testing.T) (string, string) {
 
 // generateRSAKeyPairWithBits writes an RSA key pair of the requested modulus size,
 // so tests can exercise --allow-weak-key with a deliberately weak key.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func generateRSAKeyPairWithBits(t *testing.T, bits int) (string, string) {
 	t.Helper()
 	privateKey, err := rsa.GenerateKey(rand.Reader, bits)
@@ -169,8 +215,6 @@ func generateRSAKeyPairWithBits(t *testing.T, bits int) (string, string) {
 
 // generateECDSAKeyPair generates a test ECDSA key pair for the given curve.
 // Both private and public keys are written to temporary files in PEM format.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func generateECDSAKeyPair(t *testing.T, curve elliptic.Curve) (string, string) {
 	t.Helper()
 	privateKey, err := ecdsa.GenerateKey(curve, rand.Reader)
@@ -204,16 +248,12 @@ func generateECDSAKeyPair(t *testing.T, curve elliptic.Curve) (string, string) {
 }
 
 // createInvalidPEMFile creates a file with invalid PEM content for testing error handling.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func createInvalidPEMFile(t *testing.T) string {
 	t.Helper()
 	return createTempFile(t, []byte("invalid pem content"))
 }
 
 // createWrongTypePEMFile creates a PEM file with wrong type for testing error handling.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func createWrongTypePEMFile(t *testing.T, pemType string) string {
 	t.Helper()
 	block := &pem.Block{
@@ -224,8 +264,6 @@ func createWrongTypePEMFile(t *testing.T, pemType string) string {
 }
 
 // createMalformedRSAKeyFile creates a PEM file with malformed RSA key data.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func createMalformedRSAKeyFile(t *testing.T) string {
 	t.Helper()
 	block := &pem.Block{
@@ -236,8 +274,6 @@ func createMalformedRSAKeyFile(t *testing.T) string {
 }
 
 // createMalformedECKeyFile creates a PEM file with malformed EC key data.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func createMalformedECKeyFile(t *testing.T) string {
 	t.Helper()
 	block := &pem.Block{
@@ -248,16 +284,12 @@ func createMalformedECKeyFile(t *testing.T) string {
 }
 
 // getNonExistentPath returns a path that doesn't exist for testing file not found errors.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func getNonExistentPath(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(t.TempDir(), "nonexistent.pem")
 }
 
 // Test constants used across multiple test files.
-//
-//nolint:unused // Shared test constants used across multiple test files
 const (
 	// testPEMPublicKey is the PEM block type for PKIX public keys.
 	testPEMPublicKey = "PUBLIC KEY"
@@ -294,8 +326,6 @@ const (
 
 // generateEd25519KeyPair generates a test Ed25519 key pair for PASETO v2/v4
 // public tokens and returns the private and public key file paths in PEM form.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func generateEd25519KeyPair(t *testing.T) (string, string) {
 	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
@@ -329,8 +359,6 @@ func generateEd25519KeyPair(t *testing.T) (string, string) {
 //
 // The private key uses the SEC 1 "EC PRIVATE KEY" encoding, matching what
 // "jwt-cli paseto genkeys v3" instructs users to generate.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func generateP384KeyPair(t *testing.T) (string, string) {
 	t.Helper()
 	privateKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
@@ -360,15 +388,11 @@ func generateP384KeyPair(t *testing.T) (string, string) {
 }
 
 // pasetoTestKey is a valid hex-encoded 32-byte symmetric key for local tokens.
-//
-//nolint:unused // Shared test helper used across multiple test files
 const pasetoTestKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 // captureStdout runs fn with os.Stdout redirected and returns what it wrote.
 // The commands print with fmt.Println rather than cmd.OutOrStdout(), so this is
 // the only way to see their successful output and the --json envelope.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	oldStdout := os.Stdout
@@ -397,8 +421,6 @@ func captureStdout(t *testing.T, fn func()) string {
 // output() writes human-readable errors straight to os.Stderr rather than to
 // cmd.ErrOrStderr(), so this is the only way to assert on what a failing
 // command actually shows the user.
-//
-//nolint:unused // Shared test helper used across multiple test files
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
 	oldStderr := os.Stderr

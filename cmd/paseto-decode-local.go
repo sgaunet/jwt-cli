@@ -46,11 +46,20 @@ Claims Validation:
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			token := flagWithFallback(cmd, flagToken, aliasToken)
-			version := pasetoVersionFlag(cmd)
+			version, err := pasetoVersionFlag(cmd)
+			if err != nil {
+				return userError(err.Error())
+			}
+			validation, err := pasetoValidationOption(cmd)
+			if err != nil {
+				return userError(err.Error())
+			}
+			if err := pasetoKeyInput.checkFlags(cmd); err != nil {
+				return err
+			}
 
 			if token == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userError(`Error: token is required
+				return userError(`token is required
 
 Provide the PASETO token string to decode and verify.
 
@@ -60,13 +69,6 @@ Example usage:
 
 Tip: The token is the string produced by 'jwt-cli paseto encode local'.`)
 			}
-			if err := checkPasetoVersion(version); err != nil {
-				return userError(err.Error())
-			}
-			validation, err := pasetoValidationOption(cmd)
-			if err != nil {
-				return userError(err.Error())
-			}
 
 			key, err := resolvePasetoKey(cmd, true)
 			if err != nil {
@@ -75,7 +77,7 @@ Tip: The token is the string produced by 'jwt-cli paseto encode local'.`)
 
 			decoder, err := newLocalCodec(version, key, validation)
 			if err != nil {
-				return userError(err.Error())
+				return userErrorf("decoding failed: %v", err)
 			}
 
 			decoded, err := decoder.DecodeWithFooter(token)

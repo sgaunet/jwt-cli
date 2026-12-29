@@ -82,7 +82,7 @@ func newRSDecoderWithPublicKey(
 // Example:
 //
 //	encoder := cryptojwt.NewRS256Encoder("private.pem")
-//	token, err := encoder.Encode(`{"user":"alice","exp":1735689600}`)
+//	token, err := encoder.Encode(`{"user":"alice","exp":1893456000}`)
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
@@ -94,7 +94,8 @@ func NewRS256Encoder(privateKeyFile string) Encoder {
 //
 // Parameters:
 //   - privateKeyFile: Path to PEM-encoded RSA private key file
-//   - allowWeakKey: If true, allows keys shorter than 2048 bits (TESTING ONLY)
+//   - allowWeakKey: If true, allows keys of 1024 to 2047 bits (TESTING ONLY); Go's
+//     crypto/rsa refuses anything shorter
 //
 // Security: Setting allowWeakKey=true accepts RSA moduli that are considered
 // factorable. Only use this for testing with non-production data.
@@ -138,7 +139,11 @@ func NewRS256DecoderWithPrivateKeyFileAndOptions(
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
-//	fmt.Println(claims) // {"user":"alice","exp":1735689600}
+//	fmt.Println(claims)
+//	// {
+//	//   "exp": 1893456000,
+//	//   "user": "alice"
+//	// }
 func NewRS256DecoderWithPublicKeyFile(publicKeyFile string) Decoder {
 	return NewRS256DecoderWithPublicKeyFileAndValidation(publicKeyFile, ValidationOptions{})
 }
@@ -256,8 +261,8 @@ func NewRS512DecoderWithPublicKeyFileAndOptions(
 }
 
 // validateRSAKeySize rejects a modulus below minRSAKeyBits unless the caller opted out.
-// jwt.ParseRSAPrivateKeyFromPEM and ParseRSAPublicKeyFromPEM validate PEM structure
-// only, so the strength check has to happen here.
+// jwt.ParseRSAPrivateKeyFromPEM and ParseRSAPublicKeyFromPEM check that a key is
+// well formed and consistent, not that it is strong, so that check happens here.
 func validateRSAKeySize(modulusBits int, allowWeakKey bool) error {
 	if allowWeakKey || modulusBits >= minRSAKeyBits {
 		return nil

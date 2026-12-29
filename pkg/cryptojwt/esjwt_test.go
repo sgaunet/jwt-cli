@@ -2,6 +2,7 @@ package cryptojwt_test
 
 import (
 	"crypto/elliptic"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -62,7 +63,7 @@ func TestES256EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -242,13 +243,13 @@ func TestES384EncoderDecoder(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid JSON in decode ES384", func(t *testing.T) {
+	t.Run("invalid JSON in encode ES384", func(t *testing.T) {
 		encoder := cryptojwt.NewES384Encoder(privateKeyPath)
 		_, err := encoder.Encode(invalidJSON)
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -297,7 +298,7 @@ func TestES512EncoderDecoder(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected error for invalid JSON")
 		}
-		if !strings.Contains(err.Error(), "payload is not a valid JSON") {
+		if !strings.Contains(err.Error(), "payload is not a valid JSON object") {
 			t.Errorf("Expected JSON error, got: %v", err)
 		}
 	})
@@ -482,7 +483,8 @@ func TestECDSAComplexPayloads(t *testing.T) {
 
 	t.Run("large payload", func(t *testing.T) {
 		privateKeyPath, publicKeyPath := generateECDSAKeyPair(t, elliptic.P256())
-		largePayload := `{"data":[0,1,2,3,4,5,6,7,8,9],"more":"test data"}`
+		// 64 KiB of data, so the token is far longer than one hash block or line.
+		largePayload := fmt.Sprintf(`{"data":%q}`, strings.Repeat("0123456789abcdef", 4096))
 
 		encoder := cryptojwt.NewES256Encoder(privateKeyPath)
 		token, err := encoder.Encode(largePayload)
@@ -495,8 +497,8 @@ func TestECDSAComplexPayloads(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Failed to decode: %v", err)
 		}
-		if !strings.Contains(decoded, "data") {
-			t.Errorf("Expected decoded payload to contain data field")
+		if !strings.Contains(decoded, strings.Repeat("0123456789abcdef", 4096)) {
+			t.Errorf("Expected the whole data field back, got %d bytes", len(decoded))
 		}
 	})
 }

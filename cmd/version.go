@@ -18,6 +18,9 @@ var (
 
 const shortHashLength = 8
 
+// versionCmdName is the name of the version command.
+const versionCmdName = "version"
+
 // VersionInfo holds detailed version and build information.
 type VersionInfo struct {
 	Version   string `json:"version"`
@@ -74,12 +77,13 @@ func applyBuildSettings(info VersionInfo, settings []debug.BuildSetting) Version
 
 // versionCmd represents the version command.
 var versionCmd = &cobra.Command{
-	Use:   "version",
+	Use:   versionCmdName,
 	Short: "Print version information",
 	Long: `Print detailed version and build information for jwt-cli.
 
 Use --json flag for machine-readable output.
-Use --short flag for compact output (version only).`,
+Use --short flag for compact output (version only).
+With both, the JSON object holds the version alone.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, _ []string) {
 		info := getVersionInfo()
@@ -87,17 +91,21 @@ Use --short flag for compact output (version only).`,
 		jsonOutput, _ := cmd.Flags().GetBool("json")
 		shortOutput, _ := cmd.Flags().GetBool("short")
 
-		if shortOutput {
-			fmt.Println(info.Version)
+		if jsonOutput {
+			var data any = info
+			if shortOutput {
+				data = map[string]string{"version": info.Version}
+			}
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(data); err != nil {
+				fmt.Fprintf(os.Stderr, "%sfailed to encode JSON: %v\n", errorPrefix, err)
+			}
 			return
 		}
 
-		if jsonOutput {
-			enc := json.NewEncoder(os.Stdout)
-			enc.SetIndent("", "  ")
-			if err := enc.Encode(info); err != nil {
-				fmt.Fprintf(os.Stderr, "Error encoding JSON: %v\n", err)
-			}
+		if shortOutput {
+			fmt.Println(info.Version)
 			return
 		}
 

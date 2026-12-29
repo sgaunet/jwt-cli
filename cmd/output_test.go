@@ -26,6 +26,11 @@ func TestWantsJSONOutput(t *testing.T) {
 		{"after the -- terminator", []string{"encode", "--", "--json"}, false},
 		{"unparseable value is ignored", []string{"encode", "--json=bogus"}, false},
 		{"a similar flag is not --json", []string{"encode", "--jsonify"}, false},
+		{"-j after version", []string{"version", "-j", "extra"}, true},
+		{"-j=false after version", []string{"version", "-j=false", "extra"}, false},
+		{"-j grouped after version", []string{"version", "-sj"}, true},
+		{"-j belongs to version alone", []string{"encode", "-j", "hs256"}, false},
+		{"-j before version is not its flag", []string{"-j", "version"}, false},
 
 		// The accepted false positive: pflag consumes "--json" as the secret's
 		// value, and the sniff still sees it. Since only the failure path reads

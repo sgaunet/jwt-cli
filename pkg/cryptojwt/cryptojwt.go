@@ -16,8 +16,8 @@
 // Key Strength: HMAC secrets should be at least 256 bits (32 bytes) for HS256.
 // Use strong, randomly generated secrets. Enable validation with the
 // allowWeakSecret parameter set to false to enforce strong secrets. RSA keys
-// must have a modulus of at least 2048 bits; the allowWeakKey parameter lifts
-// that floor for testing only.
+// must have a modulus of at least 2048 bits; the allowWeakKey parameter lowers
+// that floor to the 1024 bits Go's crypto/rsa itself requires, for testing only.
 //
 // Claims Validation: Always validate standard JWT claims (exp, nbf, iat) in
 // production. The decoder provides parsed claims but does not validate
@@ -30,46 +30,23 @@
 // # Errors
 //
 // Failures are reported through the sentinel errors ErrInvalidPayload,
-// ErrInvalidToken, ErrInvalidKey, ErrWeakSecret, ErrWeakKey,
+// ErrInvalidToken, ErrClaimsNotValid, ErrInvalidKey, ErrWeakSecret, ErrWeakKey,
 // ErrUnsupportedAlgorithm and ErrClaimOutOfRange. Use errors.Is to test for
 // them. Each error also wraps the underlying cause, so errors.Is against
 // os.ErrNotExist or the jwt package's own errors keeps working on the same value.
 //
+// # Constructor names
+//
+// The names differ between the families for historical reasons, and are kept
+// because they are public API. To set every option, use the HMAC constructors
+// ending in WithValidation, which take allowWeakSecret before the
+// ValidationOptions, and the RSA decoders ending in AndOptions, which take
+// allowWeakKey after them.
+//
 // # Usage Examples
 //
-// HMAC (HS256) encoding and decoding:
-//
-//	encoder := cryptojwt.NewHSJWT(256, "my-secret-key", "")
-//	token, err := encoder.Encode(`{"user":"alice","role":"admin"}`)
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//
-//	decoder := cryptojwt.NewHSJWT(256, "my-secret-key", "")
-//	claims, err := decoder.Decode(token)
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//	fmt.Println(claims)
-//
-// RSA (RS256) encoding with private key and decoding with public key:
-//
-//	encoder := cryptojwt.NewRSJWT(256, "private.pem", "")
-//	token, err := encoder.Encode(`{"user":"bob"}`)
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//
-//	decoder := cryptojwt.NewRSJWT(256, "", "public.pem")
-//	claims, err := decoder.Decode(token)
-//	if err != nil {
-//	    log.Fatal(err)
-//	}
-//
-// ECDSA (ES256) similar to RSA but uses elliptic curve keys:
-//
-//	encoder := cryptojwt.NewESJWT(256, "ec-private.pem", "")
-//	token, err := encoder.Encode(`{"user":"charlie"}`)
+// See the package examples, which are compiled and run by the tests: one for a
+// shared HMAC secret, and one each for an RSA and an ECDSA key pair.
 package cryptojwt
 
 import (
@@ -83,11 +60,19 @@ import (
 
 // Sentinel errors returned by this package. Use errors.Is to test for them.
 var (
-	// ErrInvalidPayload indicates the payload is not valid JSON.
-	ErrInvalidPayload = errors.New("payload is not a valid JSON")
-	// ErrInvalidToken indicates the token is malformed, or its signature could
-	// not be verified with the supplied key and pinned algorithm.
+	// ErrInvalidPayload indicates the payload is not a JSON object: either it is
+	// not JSON at all, or it is some other JSON value such as an array.
+	ErrInvalidPayload = errors.New("payload is not a valid JSON object")
+	// ErrInvalidToken indicates the token was rejected: it is malformed, its
+	// signature could not be verified with the supplied key and pinned
+	// algorithm, or claims validation refused it. ErrClaimsNotValid tells the
+	// last case apart.
 	ErrInvalidToken = errors.New("invalid token")
+	// ErrClaimsNotValid indicates a token whose signature verified but whose
+	// claims were rejected by ValidationOptions.ValidateClaims. An error that
+	// matches it also matches ErrInvalidToken, and the golang-jwt error naming
+	// the rule that failed, such as jwt.ErrTokenExpired.
+	ErrClaimsNotValid = errors.New("claims validation failed")
 	// ErrInvalidKey indicates the key could not be read or parsed, or is of the
 	// wrong type for the chosen algorithm.
 	ErrInvalidKey = errors.New("invalid key")
@@ -100,8 +85,8 @@ var (
 	// ErrUnsupportedAlgorithm indicates a signing method this package does not
 	// handle.
 	ErrUnsupportedAlgorithm = errors.New("unsupported algorithm")
-	// ErrClaimOutOfRange indicates a numeric time claim (exp, nbf or iat) whose
-	// value cannot be represented as a Unix timestamp.
+	// ErrClaimOutOfRange indicates a numeric time claim (exp, nbf or iat) outside
+	// the years 1 to 9999.
 	ErrClaimOutOfRange = errors.New("claim out of range")
 )
 
@@ -153,7 +138,7 @@ func (e *encoder) EncodeJWT(secret any, signingMethod jwt.SigningMethod, payload
 	// the four bytes "null" rather than the JSON object RFC 7519 section 4
 	// requires, and which decodes back as {}.
 	if claims == nil {
-		return "", fmt.Errorf("%w: payload must be a JSON object", ErrInvalidPayload)
+		return "", fmt.Errorf("%w: got null", ErrInvalidPayload)
 	}
 	// Create token
 	token := jwt.NewWithClaims(signingMethod, claims)
@@ -201,13 +186,19 @@ func (d *decoder) DecodeJWT(secret any, signingMethod jwt.SigningMethod, token s
 		return secret, nil
 	})
 	if rangeErr := d.checkTimeClaimRange(claims, err); rangeErr != nil {
-		return "", rangeErr
+		return "", &claimsError{rangeErr}
 	}
 	if err == nil {
 		err = d.checkZeroExpiry(claims)
 	}
 	if err != nil {
-		return "", fmt.Errorf("%w: failed to parse token: %w", ErrInvalidToken, err)
+		wrapped := fmt.Errorf("%w: failed to parse token: %w", ErrInvalidToken, err)
+		// golang-jwt validates claims only once the signature has verified, so
+		// this sentinel means the claims alone were at fault.
+		if errors.Is(err, jwt.ErrTokenInvalidClaims) {
+			return "", &claimsError{wrapped}
+		}
+		return "", wrapped
 	}
 	res, err := json.MarshalIndent(claims, "", "  ")
 	if err != nil {

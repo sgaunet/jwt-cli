@@ -1,11 +1,23 @@
 package cmd
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 )
+
+// hintedCommands returns the subcommands a misplaced-flag hint lists, or nil when
+// msg carries no hint.
+func hintedCommands(msg string) []string {
+	_, after, found := strings.Cut(msg, "accepted by:")
+	if !found {
+		return nil
+	}
+	line, _, _ := strings.Cut(after, "\n")
+	return strings.Split(strings.TrimSpace(line), ", ")
+}
 
 // TestMisplacedFlagNamesItsSubcommands covers the one usage the move to
 // per-leaf flags broke: a boolean flag written before the subcommand.
@@ -43,7 +55,7 @@ func TestMisplacedFlagNamesItsSubcommands(t *testing.T) {
 			name:    "decode with --validate-claims before the algorithm",
 			args:    []string{"decode", "--validate-claims", "hs256"},
 			flag:    "--validate-claims",
-			accepts: []string{"es256", "hs256", "rs256"},
+			accepts: []string{"es256", "es384", "es512", "hs256", "hs384", "hs512", "rs256", "rs384", "rs512"},
 			example: "jwt-cli decode es256 --validate-claims",
 		},
 		{
@@ -67,11 +79,11 @@ func TestMisplacedFlagNamesItsSubcommands(t *testing.T) {
 			if !strings.Contains(msg, "unknown flag: "+tt.flag) {
 				t.Errorf("%v should still report the unknown flag, got: %v", tt.args, msg)
 			}
-			for _, accepted := range tt.accepts {
-				if !strings.Contains(msg, accepted) {
-					t.Errorf("%v should name %s as accepting %s, got: %v",
-						tt.args, accepted, tt.flag, msg)
-				}
+			// The whole list: naming a command that rejects the flag would be as
+			// wrong as leaving out one that accepts it.
+			if got := hintedCommands(msg); !slices.Equal(got, tt.accepts) {
+				t.Errorf("%v should name %q as accepting %s, got: %q",
+					tt.args, tt.accepts, tt.flag, got)
 			}
 			if !strings.Contains(msg, tt.example) {
 				t.Errorf("%v should show %q as the corrected form, got: %v",
@@ -100,6 +112,13 @@ func TestMisplacedFlagHintOnlyForRealFlags(t *testing.T) {
 			[]string{"encode", "es256", "--allow-weak-key"},
 			"--allow-weak-key",
 		},
+		{
+			// Only version has the -j shorthand, but every command accepts
+			// --json, so there is nothing to move.
+			"-j before version",
+			[]string{"-j", "version"},
+			"-j",
+		},
 	}
 
 	for _, tt := range cases {
@@ -109,7 +128,7 @@ func TestMisplacedFlagHintOnlyForRealFlags(t *testing.T) {
 				t.Fatalf("%v should fail, got no error", tt.args)
 			}
 			msg := err.Error()
-			if !strings.Contains(msg, "unknown flag: "+tt.flag) {
+			if !strings.Contains(msg, "unknown ") || !strings.Contains(msg, tt.flag) {
 				t.Errorf("%v should report the unknown flag, got: %v", tt.args, msg)
 			}
 			if strings.Contains(msg, "accepted by:") {
@@ -119,24 +138,47 @@ func TestMisplacedFlagHintOnlyForRealFlags(t *testing.T) {
 	}
 }
 
-// TestSubcommandsDeclaringStopsAtNearestDepth pins that the hint names the level
-// the flag has to follow rather than every command below it. --validate-claims is
-// declared by "paseto decode local", two levels under paseto; asked from paseto
-// the answer is the "decode" level, not the leaves.
-func TestSubcommandsDeclaringStopsAtNearestDepth(t *testing.T) {
-	owners, flag := subcommandsDeclaring(pasetoCmd, flagValidateClaims)
+// TestFlagNamedLikeACommand covers "jwt-cli --version". The PASETO commands do
+// declare a --version, but it selects the token version: what the user wants is
+// the command of that name.
+func TestFlagNamedLikeACommand(t *testing.T) {
+	_, err := executeRoot(t, "--version")
+	if err == nil {
+		t.Fatal("--version should fail, got no error")
+	}
+	want := "unknown flag: --version\n\nversion is a command, not a flag:  jwt-cli version"
+	if !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("expected %q, got: %v", want, err)
+	}
+}
 
-	if flag != flagValidateClaims {
-		t.Errorf("expected flag %q, got %q", flagValidateClaims, flag)
+// TestSubcommandsDeclaringStopsAtNearestDepth pins that the hint names the
+// commands at the nearest level that declares the flag, not every command below.
+// From root, "decode hs256" and its siblings are one level nearer than "paseto
+// decode local"; from paseto, that level is the first to declare it.
+func TestSubcommandsDeclaringStopsAtNearestDepth(t *testing.T) {
+	tests := []struct {
+		from *cobra.Command
+		want []string
+	}{
+		{rootCmd, []string{
+			"decode es256", "decode es384", "decode es512",
+			"decode hs256", "decode hs384", "decode hs512",
+			"decode rs256", "decode rs384", "decode rs512",
+		}},
+		{pasetoCmd, []string{"decode local", "decode public"}},
 	}
-	want := []string{"decode local", "decode public"}
-	if len(owners) != len(want) {
-		t.Fatalf("expected %v, got %v", want, owners)
-	}
-	for i, name := range want {
-		if owners[i] != name {
-			t.Errorf("owner %d: expected %q, got %q", i, name, owners[i])
-		}
+
+	for _, tt := range tests {
+		t.Run(tt.from.Name(), func(t *testing.T) {
+			owners, flag := subcommandsDeclaring(tt.from, flagValidateClaims)
+			if flag != flagValidateClaims {
+				t.Errorf("expected flag %q, got %q", flagValidateClaims, flag)
+			}
+			if !slices.Equal(owners, tt.want) {
+				t.Errorf("expected %q, got %q", tt.want, owners)
+			}
+		})
 	}
 }
 

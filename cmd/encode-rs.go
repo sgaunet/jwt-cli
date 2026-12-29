@@ -16,17 +16,17 @@ an asymmetric algorithm suitable for scenarios where the token issuer
 and validator are different entities.
 
 Key Requirements:
-  - Private key in PEM format (typically .pem or .key file)
+  - Private key in PEM format
   - Minimum 2048-bit RSA key, enforced unless --allow-weak-key is passed
   - Generate keys with: jwt-cli genkeys rs256`,
 	`  # Encode with private key
-  jwt-cli encode rs256 --payload '{"user":"alice","role":"admin"}' --private-key RS256.key
+  jwt-cli encode rs256 --payload '{"user":"alice","role":"admin"}' --private-key RS256-private.pem
 
   # Encode with expiration
-  jwt-cli encode rs256 --payload '{"user":"alice","exp":1735689600}' --private-key RS256.key
+  jwt-cli encode rs256 --payload '{"user":"alice","exp":1893456000}' --private-key RS256-private.pem
 
   # Encode from file and store token
-  TOKEN=$(jwt-cli encode rs256 --payload "$(cat payload.json)" --private-key RS256.key)`,
+  TOKEN=$(jwt-cli encode rs256 --payload "$(cat payload.json)" --private-key RS256-private.pem)`,
 	cryptojwt.NewRS256EncoderWithOptions,
 )
 
@@ -44,10 +44,10 @@ Key Requirements:
   - Minimum 2048-bit RSA key, enforced unless --allow-weak-key is passed
   - Generate keys with: jwt-cli genkeys rs384`,
 	`  # Encode with private key
-  jwt-cli encode rs384 --payload '{"user":"alice","role":"admin"}' --private-key RS384.key
+  jwt-cli encode rs384 --payload '{"user":"alice","role":"admin"}' --private-key RS384-private.pem
 
   # Store token in variable
-  TOKEN=$(jwt-cli encode rs384 --payload '{"user":"alice"}' --private-key RS384.key)`,
+  TOKEN=$(jwt-cli encode rs384 --payload '{"user":"alice"}' --private-key RS384-private.pem)`,
 	cryptojwt.NewRS384EncoderWithOptions,
 )
 
@@ -65,9 +65,9 @@ Key Requirements:
   - Minimum 2048-bit RSA key, enforced unless --allow-weak-key is passed
   - Generate keys with: jwt-cli genkeys rs512`,
 	`  # Encode with private key
-  jwt-cli encode rs512 --payload '{"user":"alice","role":"admin"}' --private-key RS512.key
+  jwt-cli encode rs512 --payload '{"user":"alice","role":"admin"}' --private-key RS512-private.pem
 
   # Store token in variable
-  TOKEN=$(jwt-cli encode rs512 --payload '{"user":"alice"}' --private-key RS512.key)`,
+  TOKEN=$(jwt-cli encode rs512 --payload '{"user":"alice"}' --private-key RS512-private.pem)`,
 	cryptojwt.NewRS512EncoderWithOptions,
 )

@@ -18,13 +18,13 @@ const (
 	// MaxSeconds is 9999-12-31T23:59:59Z: past any legitimate token lifetime,
 	// and comfortably inside what int64 and time.Unix represent exactly.
 	MaxSeconds = 253402300799
-	// MinSeconds is 0001-01-01T00:00:00Z, the earliest instant time.Time holds.
+	// MinSeconds is 0001-01-01T00:00:00Z, the zero value of time.Time.
 	MinSeconds = -62135596800
 )
 
-// ErrOutOfRange indicates a numeric timestamp outside the accepted range.
-// Callers wrap it in their own package's sentinel, so it stays matchable from
-// outside internal/.
+// ErrOutOfRange indicates a numeric timestamp outside the accepted range. Only
+// FromSeconds returns it: pkg/paseto wraps it in ErrInvalidClaim, while
+// pkg/cryptojwt calls InRange and reports its own ErrClaimOutOfRange.
 var ErrOutOfRange = errors.New("timestamp out of range")
 
 // InRange reports whether seconds is an acceptable Unix-seconds timestamp.

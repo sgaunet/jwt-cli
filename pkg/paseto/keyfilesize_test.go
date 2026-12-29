@@ -29,21 +29,9 @@ func oversizedKeyFile(t *testing.T) string {
 func TestOversizedKeyFileIsRejected(t *testing.T) {
 	path := oversizedKeyFile(t)
 
-	tests := []struct {
-		name string
-		call func() error
-	}{
-		{"V4 private key", func() error { _, err := paseto.NewPublicV4EncoderFromPrivateKey(path); return err }},
-		{"V4 public key", func() error { _, err := paseto.NewPublicV4DecoderFromPublicKey(path); return err }},
-		{"V3 private key", func() error { _, err := paseto.NewPublicV3EncoderFromPrivateKey(path); return err }},
-		{"V3 public key", func() error { _, err := paseto.NewPublicV3DecoderFromPublicKey(path); return err }},
-		{"V2 private key", func() error { _, err := paseto.NewPublicV2EncoderFromPrivateKey(path); return err }},
-		{"V2 public key", func() error { _, err := paseto.NewPublicV2DecoderFromPublicKey(path); return err }},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.call()
+	for _, loader := range keyFileLoaders() {
+		t.Run(loader.name, func(t *testing.T) {
+			err := loader.load(path)
 			if err == nil {
 				t.Fatal("Expected an error for an oversized key file, got nil")
 			}

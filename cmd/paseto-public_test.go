@@ -87,14 +87,16 @@ func TestPasetoPublicCommand_RoundTrip(t *testing.T) {
 }
 
 func TestPasetoDecodePublicCommand_PublicKeyPrecedence(t *testing.T) {
-	// When both keys are supplied the public key wins, matching decode-rs.
+	// When both keys are supplied the public key wins, matching decode-rs. The
+	// private key belongs to another pair, so only the public one verifies.
 	privateKey, publicKey := generateEd25519KeyPair(t)
+	unrelatedKey, _ := generateEd25519KeyPair(t)
 	token := encodePasetoPublic(t, pasetoV4, privateKey)
 
 	cmd := createPasetoDecodePublicCommand()
 	out, err := executeCommand(cmd,
 		"--public-key", publicKey,
-		"--private-key", privateKey,
+		"--private-key", unrelatedKey,
 		"--token", token,
 	)
 	if err != nil {
@@ -139,7 +141,7 @@ func TestPasetoPublicCommand_NonExistentKeyFile(t *testing.T) {
 	if err == nil {
 		t.Fatal("Expected error for non-existent key file, got nil")
 	}
-	if !strings.Contains(err.Error(), "failed to read private key file") {
+	if !strings.Contains(err.Error(), "encoding failed: invalid key: error reading private key file") {
 		t.Errorf("Expected file read error, got: %v", err)
 	}
 }
@@ -174,7 +176,7 @@ func TestPasetoPublicCommand_InvalidPEM(t *testing.T) {
 	}
 }
 
-func TestPasetoPublicCommand_WrongCurveForV3(t *testing.T) {
+func TestPasetoPublicCommand_WrongKeyTypeForV3(t *testing.T) {
 	// A v3 command handed an Ed25519 key must say so rather than fail obscurely.
 	privateKey, _ := generateEd25519KeyPair(t)
 

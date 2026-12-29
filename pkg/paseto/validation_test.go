@@ -194,6 +194,28 @@ func TestDecodeWithValidationAcceptsValidTokens(t *testing.T) {
 	}
 }
 
+// TestValidationNeverEnforcesIatOrAud pins the two registered claims that
+// validation deliberately leaves alone. A future iat is the difference from the
+// JWT path, which rejects one.
+func TestValidationNeverEnforcesIatOrAud(t *testing.T) {
+	payloads := map[string]string{
+		"iat in the future": fmt.Sprintf(
+			`{"email":"user@example.com","iat":%d}`, time.Now().Add(time.Hour).Unix()),
+		"any aud": `{"email":"user@example.com","aud":"some-other-service"}`,
+	}
+
+	for _, c := range validationCases(t) {
+		t.Run(c.name, func(t *testing.T) {
+			for name, payload := range payloads {
+				token := encodeWith(t, c, payload)
+				if _, err := c.newCodec(t, validating()).Decode(token); err != nil {
+					t.Errorf("Expected a token with %s to be accepted, got: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
 // TestClockSkew checks that the tolerance is applied on both ends of the window.
 func TestClockSkew(t *testing.T) {
 	tests := []struct {

@@ -42,7 +42,7 @@ type esjwtDecoderWithPublicKeyFile struct {
 // Example:
 //
 //	encoder := cryptojwt.NewES256Encoder("ec-private.pem")
-//	token, err := encoder.Encode(`{"user":"alice","exp":1735689600}`)
+//	token, err := encoder.Encode(`{"user":"alice","exp":1893456000}`)
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
@@ -126,7 +126,11 @@ func NewES512DecoderWithPrivateKeyFileAndValidation(privateKeyFile string, valid
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
-//	fmt.Println(claims) // {"user":"alice","exp":1735689600}
+//	fmt.Println(claims)
+//	// {
+//	//   "exp": 1893456000,
+//	//   "user": "alice"
+//	// }
 func NewES256DecoderWithPublicKeyFile(publicKeyFile string) Decoder {
 	return NewES256DecoderWithPublicKeyFileAndValidation(publicKeyFile, ValidationOptions{})
 }

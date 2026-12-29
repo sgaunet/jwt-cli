@@ -6,29 +6,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
-
-// everyFlagName lists every flag any leaf command declares. Each test case names
-// the flags its command should have, and this list turns the remainder into
-// must-be-absent assertions - so the table pins an exact set, not a subset.
-//
-// That exactness is the point: these flags used to be persistent on the encode
-// and decode groups, so all nine algorithm leaves inherited all of them and
-// "encode rs256 --secret x" parsed happily and ignored the secret.
-var everyFlagName = []string{
-	flagPayload, aliasPayload,
-	flagSecret, aliasSecret,
-	flagSecretFile,
-	flagToken, aliasToken,
-	flagPrivateKey, aliasPrivateKey,
-	flagPublicKey, aliasPublicKey,
-	flagKey, flagKeyFile,
-	flagVersion,
-	flagAllowWeakSecret,
-	flagAllowWeakKey,
-	flagValidateClaims,
-	flagClockSkew,
-}
 
 // leafFlagCase is one command and the exact set of flags it declares itself.
 type leafFlagCase struct {
@@ -59,7 +38,8 @@ var (
 	}
 )
 
-// leafFlagCases enumerates all 22 leaf commands.
+// leafFlagCases enumerates the leaf commands that declare flags: the 22 that
+// encode or decode, and version.
 func leafFlagCases() []leafFlagCase {
 	return []leafFlagCase{
 		{"encode hs256", encodeHS256Cmd, hsEncodeFlags},
@@ -99,33 +79,67 @@ func leafFlagCases() []leafFlagCase {
 				flagVersion, flagValidateClaims, flagClockSkew,
 			},
 		},
+		// Its own --json shadows the persistent one, to add the -j shorthand.
+		{"version", versionCmd, []string{"json", "short"}},
 	}
 }
 
-// TestLeafCommandsDeclareExactlyTheirOwnFlags pins the flag set of every leaf.
+// leafCommands returns every leaf below cmd, leaving out the help and completion
+// commands Cobra adds by itself.
+func leafCommands(cmd *cobra.Command) []*cobra.Command {
+	var leaves []*cobra.Command
+	for _, sub := range cmd.Commands() {
+		switch {
+		case cmd == rootCmd && (sub.Name() == "help" || sub.Name() == "completion"):
+		case sub.HasSubCommands():
+			leaves = append(leaves, leafCommands(sub)...)
+		default:
+			leaves = append(leaves, sub)
+		}
+	}
+	return leaves
+}
+
+// TestLeafCommandsDeclareExactlyTheirOwnFlags pins the flag set of every leaf in
+// the tree. A leaf leafFlagCases does not list, such as the genkeys ones, must
+// declare none.
+//
+// That exactness is the point: these flags used to be persistent on the encode
+// and decode groups, so all nine algorithm leaves inherited all of them and
+// "encode rs256 --secret x" parsed happily and ignored the secret.
 //
 // LocalFlags, not Flags, is deliberate: it excludes flags inherited from a
 // parent, so --json does not show up here and the assertion is about what the
 // leaf itself declares.
 func TestLeafCommandsDeclareExactlyTheirOwnFlags(t *testing.T) {
+	want := map[*cobra.Command][]string{}
 	for _, tt := range leafFlagCases() {
-		t.Run(tt.name, func(t *testing.T) {
-			local := tt.cmd.LocalFlags()
+		want[tt.cmd] = tt.want
+	}
 
-			for _, name := range tt.want {
-				if local.Lookup(name) == nil {
-					t.Errorf("%q should declare --%s, but does not", tt.name, name)
+	leaves := leafCommands(rootCmd)
+	for _, cmd := range leaves {
+		t.Run(cmd.CommandPath(), func(t *testing.T) {
+			var got []string
+			cmd.LocalFlags().VisitAll(func(f *pflag.Flag) {
+				if f.Name != "help" { // Cobra adds it when the command runs.
+					got = append(got, f.Name)
 				}
+			})
+			slices.Sort(got)
+			if wanted := slices.Sorted(slices.Values(want[cmd])); !slices.Equal(got, wanted) {
+				t.Errorf("declares %q, want %q", got, wanted)
 			}
-			for _, name := range everyFlagName {
-				if slices.Contains(tt.want, name) {
-					continue
-				}
-				if local.Lookup(name) != nil {
-					t.Errorf("%q declares --%s, which it never reads", tt.name, name)
-				}
-			}
+			delete(want, cmd)
 		})
+	}
+
+	const wantLeaves = 32
+	if len(leaves) != wantLeaves {
+		t.Errorf("found %d leaf commands, want %d", len(leaves), wantLeaves)
+	}
+	for cmd := range want {
+		t.Errorf("%q is listed but is not in the command tree", cmd.CommandPath())
 	}
 }
 

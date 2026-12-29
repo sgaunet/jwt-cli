@@ -17,8 +17,8 @@ Usage:
 
 Available Commands:
   completion  Generate the autocompletion script for the specified shell
-  decode      decode JWT token
-  encode      encode JWT token
+  decode      Decode a JWT token
+  encode      Encode a JWT token
   genkeys     Print commands to generate cryptographic keys
   help        Help about any command
   paseto      Encode and decode PASETO tokens
@@ -49,10 +49,22 @@ Use "jwt-cli [command] --help" for more information about a command.
 
 # Install
 
-## Option 1
+## Option 1: Release binary
 
-* Download the release
-* Install the binary in /usr/local/bin 
+Download the file for your system from the
+[latest release](https://github.com/sgaunet/jwt-cli/releases/latest). On Linux and
+macOS, install it as an executable named `jwt-cli`:
+
+```bash
+sudo install -m 0755 jwt-cli_<version>_<os>_<arch> /usr/local/bin/jwt-cli
+```
+
+The binaries are not signed, so macOS blocks one that a browser downloaded. Remove
+the quarantine attribute after installing it:
+
+```bash
+sudo xattr -d com.apple.quarantine /usr/local/bin/jwt-cli
+```
 
 ## Option 2: With brew
 
@@ -63,13 +75,20 @@ brew install sgaunet/tools/jwt-cli
 
 ## Option 3: Docker image
 
-Possibility to copy the binary by using the docker image
+The image holds the binary alone, mainly so that you can copy it into an image of
+your own:
 
-```
-FROM sgaunet/jwt-cli:latest as jwtcli
+```dockerfile
+FROM ghcr.io/sgaunet/jwt-cli:latest AS jwtcli
 
 FROM ....
-COPY --from jwtcli /jwt-cli /usr/bin/jwt-cli
+COPY --from=jwtcli /jwt-cli /usr/bin/jwt-cli
+```
+
+It can also be run directly:
+
+```bash
+docker run --rm ghcr.io/sgaunet/jwt-cli:latest version
 ```
 
 # Getting started
@@ -82,7 +101,7 @@ $ jwt-cli encode hs256 --payload '{ "email": "myemail@me.com" }' --secret "this-
 eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.yvuftoMXdIa_Yac2yiBfL5II4I2c8gqhQEFLVRfW89Q
 # try to decode with a wrong secret
 $ jwt-cli decode hs256 --secret "this-is-the-wrong-32-byte-secret" --token "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.yvuftoMXdIa_Yac2yiBfL5II4I2c8gqhQEFLVRfW89Q"
-decoding failed: invalid token: failed to parse token: token signature is invalid: signature is invalid
+Error: decoding failed: invalid token: failed to parse token: token signature is invalid: signature is invalid
 # decode with the good secret
 $ jwt-cli decode hs256 --secret "this-secret-has-exactly-32-bytes" --token "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.yvuftoMXdIa_Yac2yiBfL5II4I2c8gqhQEFLVRfW89Q"
 {
@@ -139,7 +158,7 @@ $ jwt-cli decode hs256 --secret "$SECRET" --token "$TOKEN"
 
 # The same token, with validation enabled
 $ jwt-cli decode hs256 --secret "$SECRET" --token "$TOKEN" --validate-claims
-decoding failed: invalid token: failed to parse token: token has invalid claims: token is expired
+Error: decoding failed: invalid token: failed to parse token: token has invalid claims: token is expired
 ```
 
 A claim that is absent is never enforced: a token carrying none of the three
@@ -181,7 +200,7 @@ intended for testing only:
 
 ```bash
 $ jwt-cli encode hs256 --secret "short" --payload '{ "email": "myemail@me.com" }'
-encoding failed: weak secret: HS256 requires a minimum of 32 bytes (got 5 bytes). Use --allow-weak-secret flag to bypass this check for testing purposes only
+Error: encoding failed: weak secret: HS256 requires a minimum of 32 bytes (got 5 bytes). Use --allow-weak-secret flag to bypass this check for testing purposes only
 
 $ jwt-cli encode hs256 --secret "short" --payload '{ "email": "myemail@me.com" }' --allow-weak-secret
 eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0._zJ610dy5R45NllkjLZMxlYkU8b7UwQ5fxqnq0ZT700
@@ -195,11 +214,12 @@ The RSA equivalent is `--allow-weak-key`, described under [Create keys](#create-
 ### Where flags go
 
 Every flag except `--json` belongs to the algorithm subcommand that reads it, so
-it has to be written after the algorithm:
+write it after the algorithm. A flag that takes no value, such as
+`--allow-weak-secret` or `--validate-claims`, is refused anywhere else:
 
 ```bash
 $ jwt-cli encode --allow-weak-secret hs256 --payload '{ "a": 1 }' --secret "short"
-unknown flag: --allow-weak-secret
+Error: unknown flag: --allow-weak-secret
 
 Every flag except --json belongs to the subcommand that reads it, so
 --allow-weak-secret has to come after the subcommand name, not before it.
@@ -212,7 +232,9 @@ eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhIjoxfQ.Q7i7KkH4jyr2iViIrzSew-bELcSPTjCl
 ```
 
 Per-subcommand flags are what make a flag from another algorithm family an error
-rather than a silent no-op. `--json` is the one flag accepted at any position.
+rather than a silent no-op. `--json` is accepted at any position. Flags that take
+a value also work before the algorithm, as in
+`jwt-cli encode --payload '{ "a": 1 }' --secret "$SECRET" hs256`.
 
 ## PASETO Examples
 
@@ -327,9 +349,8 @@ same refusal of a negative skew — see
 [JWT validation flags](#jwt-validation-flags).
 
 **The two differ in one respect:** `decode` also rejects a future-dated `iat`,
-and `paseto decode` does not. PASETO has no `iat` rule, so a token whose `iat`
-lies ahead of this machine's clock is rejected by `decode` and accepted by
-`paseto decode`.
+and `paseto decode` deliberately does not. A token whose `iat` lies ahead of this
+machine's clock is rejected by `decode` and accepted by `paseto decode`.
 
 ```bash
 # Expired token: decodes fine by default
@@ -341,7 +362,7 @@ $ jwt-cli paseto decode local --key "$KEY" --token "$TOKEN"
 
 # The same token, with validation enabled
 $ jwt-cli paseto decode local --key "$KEY" --token "$TOKEN" --validate-claims
-decoding failed: claims validation failed: token has expired (exp 2025-01-01T00:00:00Z)
+Error: decoding failed: claims validation failed: token has expired (exp 2025-01-01T00:00:00Z)
 
 # Accept a token that expired less than five minutes ago
 $ jwt-cli paseto decode local --key "$KEY" --token "$TOKEN" --validate-claims --clock-skew 5m
@@ -367,8 +388,8 @@ $ jwt-cli paseto decode local --json --key "$KEY" --token "$TOKEN"
 }
 ```
 
-`paseto genkeys` prints shell commands for you to run. With `--json` it emits
-them under a `data` key instead, as `genkeys` does; see
+`paseto genkeys` prints shell commands for you to run, which write the local key
+to `paseto.key` and the key pair to `.pem` files. With `--json` it emits them under a `data` key instead, as `genkeys` does; see
 [Output and exit codes](#output-and-exit-codes).
 
 If a decoded token carries a footer — PASETO authenticates it but keeps it
@@ -391,27 +412,37 @@ secret or key, a malformed payload, a bad signature, an algorithm mismatch, and
 claims validation.
 
 In the default mode, results go to **stdout** and errors to **stderr**, so
-`jwt-cli encode … 2>/dev/null` yields a bare token and nothing else.
+`jwt-cli encode … 2>/dev/null` yields a bare token and nothing else. Every error
+starts with `Error: `, which is not part of the message: the JSON `error` field
+does not have it.
 
-With `--json`, one of three envelopes goes to **stdout** — including on failure,
-so a caller can parse a single stream:
+When a command has several mistakes, they are reported one at a time in the same
+order everywhere: the flags, then the payload or token, then the key.
+
+With `--json`, an envelope goes to **stdout** — including on failure, so a caller
+can parse a single stream:
 
 ```json
 { "success": true,  "token": "eyJhbGci..." }
 { "success": true,  "claims": { "email": "myemail@me.com" } }
+{ "success": true,  "claims": { "email": "myemail@me.com" }, "footer": "key-1" }
+{ "success": true,  "data": { "algorithm": "es256", "commands": ["openssl ...", "openssl ..."] } }
 { "success": false, "error": "decoding failed: invalid token: ..." }
 ```
 
-`genkeys` and `paseto genkeys` emit their recipe under a `data` key instead. Note
+`footer` appears only for a PASETO token that has one. `data` is the recipe of
+`genkeys`; `paseto genkeys` puts `version`, `key_type`, `local_key_command` and
+`public_key_commands` there instead. Note
 that their plain-text output is meant to be piped into a shell
 (`eval "$(jwt-cli genkeys rs256)"`), so prefer that form in scripts.
 
 Two deliberate exceptions:
 
 - `version --json` emits a bare `{"version": …}` object rather than the envelope,
-  since build metadata is not a token result. It also accepts `-j`, which no
-  other command does.
-- `--help` output is plain text in both modes.
+  since build metadata is not a token result. `--short` reduces it to the version
+  alone. The command also accepts `-j`, which no other command does.
+- Help is plain text in both modes, with exit code 0. That includes the help shown
+  for a command that needs a subcommand, such as `jwt-cli --json encode`.
 
 # Shell Completion
 
@@ -429,7 +460,7 @@ source ~/.bashrc
 
 **On Linux:**
 ```bash
-sudo jwt-cli completion bash > /etc/bash_completion.d/jwt-cli
+jwt-cli completion bash | sudo tee /etc/bash_completion.d/jwt-cli > /dev/null
 source ~/.bashrc
 ```
 
@@ -468,10 +499,11 @@ jwt-cli completion powershell >> $PROFILE
 After installation and restarting your shell:
 
 ```bash
-jwt-cli <TAB>              # Shows: encode, decode, genkeys, version, help
+jwt-cli <TAB>              # Shows: completion, decode, encode, genkeys, help, paseto, version
 jwt-cli encode <TAB>       # Shows: hs256, hs384, hs512, rs256, rs384, rs512, es256, es384, es512
 jwt-cli encode hs256 -<TAB> # Shows available flags
 jwt-cli decode rs256 --private-key <TAB>  # Shows .pem and .key files
+jwt-cli paseto encode local --version <TAB>  # Shows: v2, v3, v4
 ```
 
 ## Troubleshooting
@@ -491,13 +523,14 @@ This project is using :
 * golang — the required version is declared in [go.mod](go.mod), and the exact
   toolchain used by CI is pinned in [mise.toml](mise.toml)
 * [task for development](https://taskfile.dev/#/)
-* docker
-* [docker buildx](https://github.com/docker/buildx)
-* docker manifest
-* [goreleaser](https://goreleaser.com/)
+* [golangci-lint](https://golangci-lint.run/) — `task lint`
+* [govulncheck](https://go.dev/doc/security/vuln/) — `task vulncheck`
+* [venom](https://github.com/ovh/venom) — integration tests, `task tests`
+* [goreleaser](https://goreleaser.com/) — `task snapshot` and `task release`
+* docker with [buildx](https://github.com/docker/buildx) — builds the image during a release
 * [vhs](https://github.com/charmbracelet/vhs) — records the demo GIF above
 
-The docker image is only created to simplify the copy of jwt-cli in another docker image.
+[mise](https://mise.jdx.dev/) installs all of them except docker: run `mise install`.
 
 The demo GIF is scripted in [doc/demo.tape](doc/demo.tape). Regenerate it with `task demo`,
 which builds the binary first and then renders `doc/demo.gif`. Rendering also needs `ttyd`
@@ -507,7 +540,8 @@ and `ffmpeg` on the PATH.
 # Create keys
 
 RSA keys must be at least 2048 bits. The `encode`/`decode` commands reject a
-shorter key; pass `--allow-weak-key` to accept one for testing only. ECDSA key
+shorter key; pass `--allow-weak-key` to accept one from 1024 bits up, for testing
+only. Go itself refuses anything smaller. ECDSA key
 sizes are fixed by the curve the algorithm names, so the `es*` commands have no
 `--allow-weak-key` flag at all and reject it as an unknown flag.
 
@@ -520,17 +554,25 @@ use, matching the key's own encoding:
 
 ```bash
 $ jwt-cli encode rs256 --private-key encrypted.pem --payload '{ "email": "myemail@me.com" }'
-encoding failed: invalid key: key file is password-protected: PKCS#8 "ENCRYPTED PRIVATE KEY" block. Decrypt it first, e.g. openssl pkey -in key.pem -out key.decrypted.pem
+Error: encoding failed: invalid key: key file is password-protected: PKCS#8 "ENCRYPTED PRIVATE KEY" block. Decrypt it first, e.g. openssl pkey -in key.pem -out key.decrypted.pem
 ```
 
-**`--public-key` also accepts an X.509 certificate in PEM form**, lifting the
-public key out of it. Be aware that **no certificate validation of any kind is
+**For the `rs*` and `es*` algorithms, `--public-key` also accepts an X.509
+certificate in PEM form**, lifting the public key out of it. `paseto` commands
+refuse one. Be aware that **no certificate validation of any kind is
 performed**: the validity window, issuer, chain and key usage are all ignored, so
 an expired or self-signed certificate verifies tokens exactly as a bare public
 key would. If those properties matter to you, check them separately.
 
+**When `decode` gets both `--public-key` and `--private-key`**, the public key is
+used. The same goes for `paseto decode public`.
+
 Key files are read under a 1 MiB size bound, so pointing a key flag at a large
 file or an endless device fails immediately rather than exhausting memory.
+
+The commands below are the ones `jwt-cli genkeys <algorithm>` prints. For RSA,
+`ssh-keygen` also writes a file such as `RS256-private.pem.pub`. It is in OpenSSH
+format, which jwt-cli does not read: use `RS256-public.pem`.
 
 ## RS256
 

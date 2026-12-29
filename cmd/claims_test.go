@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -14,14 +13,14 @@ import (
 // newHSDecodeCommandForTest builds a detached hs256 decode command.
 func newHSDecodeCommandForTest() *cobra.Command {
 	return createHSDecodeCommand(
-		"HS256", "hs256", "Test", "Test", "Test", cryptojwt.NewHS256DecoderWithValidation)
+		"hs256", "Test", "Test", "Test", cryptojwt.NewHS256DecoderWithValidation)
 }
 
 // encodeHSTokenForTest signs payload with the shared hs256 test secret.
 func encodeHSTokenForTest(t *testing.T, payload string) string {
 	t.Helper()
 	cmd := createHSEncodeCommand(
-		"HS256", "hs256", "Test", "Test", "Test", cryptojwt.NewHS256EncoderWithOptions)
+		"hs256", "Test", "Test", "Test", cryptojwt.NewHS256EncoderWithOptions)
 	token, err := executeCommand(cmd, "--payload", payload, "--secret", hs256Secret)
 	if err != nil {
 		t.Fatalf("Failed to encode the fixture token: %v", err)
@@ -140,7 +139,7 @@ func TestNegativeClockSkewRejected(t *testing.T) {
 		if err == nil {
 			t.Fatal("Expected a negative clock skew to be rejected")
 		}
-		if !errors.Is(err, errNegativeClockSkew) && !strings.Contains(err.Error(), "must not be negative") {
+		if !strings.Contains(err.Error(), "must not be negative") {
 			t.Errorf("Expected a negative-skew error, got: %v", err)
 		}
 	})
@@ -173,13 +172,13 @@ func TestNegativeClockSkewRejected(t *testing.T) {
 // produce a token whose payload segment was the four bytes "null".
 func TestHSEncodeCommand_NullPayloadRejected(t *testing.T) {
 	cmd := createHSEncodeCommand(
-		"HS256", "hs256", "Test", "Test", "Test", cryptojwt.NewHS256EncoderWithOptions)
+		"hs256", "Test", "Test", "Test", cryptojwt.NewHS256EncoderWithOptions)
 
 	output, err := executeCommand(cmd, "--payload", "null", "--secret", hs256Secret)
 	if err == nil {
 		t.Fatalf("Expected a null payload to be rejected, got token: %s", output)
 	}
-	if !strings.Contains(err.Error(), "payload must be a JSON object") {
+	if !strings.Contains(err.Error(), "payload is not a valid JSON object: got null") {
 		t.Errorf("Expected the error to say a JSON object is required, got: %v", err)
 	}
 }

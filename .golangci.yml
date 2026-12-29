@@ -21,7 +21,6 @@ linters:
     - noinlineerr
     - ireturn      # Returning interfaces is intentional for our design
     - lll          # Line length limit is too restrictive for function signatures
-    - nolintlint   # We use nolint directives where needed
 
 formatters:
   # golangci-lint v2 treats gofmt/goimports as formatters, a category separate

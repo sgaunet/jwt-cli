@@ -6,13 +6,14 @@ builds:
   - env:
       - CGO_ENABLED=0
     flags:
-      # Strips local build paths, so the same source yields the same binary.
+      # Strips local build paths. With the commit date below, building the same
+      # commit with the same Go version yields the same binary.
       - -trimpath
     ldflags:
       - -s -w
       - -X github.com/sgaunet/jwt-cli/cmd.version={{.Version}}
       - -X github.com/sgaunet/jwt-cli/cmd.commit={{.Commit}}
-      - -X github.com/sgaunet/jwt-cli/cmd.buildDate={{.Date}}
+      - -X github.com/sgaunet/jwt-cli/cmd.buildDate={{.CommitDate}}
     goos:
       - linux
       - darwin
@@ -23,7 +24,7 @@ builds:
     id: lin
 
 archives:
-  - name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}'
+  - name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     formats: ["binary"]
 
 checksum:
@@ -33,13 +34,14 @@ changelog:
   sort: asc
   filters:
     exclude:
-      - '^docs:'
-      - '^test:'
+      # The optional scope covers commits such as "docs(readme): ...".
+      - '^docs(\(.+\))?:'
+      - '^test(\(.+\))?:'
 
 homebrew_casks:
   - name: jwt-cli
     homepage: 'https://github.com/sgaunet/jwt-cli'
-    description: 'CLI tool for encoding and decoding JWT tokens'
+    description: 'CLI tool for encoding and decoding JWT and PASETO tokens'
     directory: Casks
     binaries:
       - jwt-cli

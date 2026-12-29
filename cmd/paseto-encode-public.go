@@ -34,11 +34,24 @@ Key Requirements:
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			privateKeyFile := flagWithFallback(cmd, flagPrivateKey, aliasPrivateKey)
 			payload := flagWithFallback(cmd, flagPayload, aliasPayload)
-			version := pasetoVersionFlag(cmd)
+			version, err := pasetoVersionFlag(cmd)
+			if err != nil {
+				return userError(err.Error())
+			}
 
+			if payload == "" {
+				return userError(`payload is required
+
+The payload contains the claims (data) to be encoded in the PASETO token.
+
+Example usage:
+  jwt-cli paseto encode public --private-key paseto-v4-private.pem --payload '{"user":"alice","role":"admin"}'
+
+Tip: Payload must be a JSON object. The registered claims exp, nbf and iat accept
+     an RFC 3339 timestamp or a Unix timestamp.`)
+			}
 			if privateKeyFile == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userError(`Error: private key file is required
+				return userError(`private key file is required
 
 Public PASETO tokens are signed with a private key.
 
@@ -48,22 +61,10 @@ Example usage:
 Tip: Run 'jwt-cli paseto genkeys v4' to see how to generate a key pair.
      v2 and v4 use Ed25519 keys; v3 uses NIST P-384 keys.`)
 			}
-			if payload == "" {
-				//nolint:revive,staticcheck // User-facing error message with proper formatting
-				return userError(`Error: payload is required
-
-The payload contains the claims (data) to be encoded in the PASETO token.
-
-Example usage:
-  jwt-cli paseto encode public --private-key paseto-v4-private.pem --payload '{"user":"alice","role":"admin"}'
-
-Tip: Payload must be valid JSON. The registered claims exp, nbf and iat accept
-     an RFC 3339 timestamp or a Unix timestamp.`)
-			}
 
 			encoder, err := newPublicCodec(version, privateKeyFile, "")
 			if err != nil {
-				return userError(err.Error())
+				return userErrorf("encoding failed: %v", err)
 			}
 
 			token, err := encoder.Encode(payload)

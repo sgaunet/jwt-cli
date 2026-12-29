@@ -12,7 +12,8 @@ import (
 // It mirrors cryptojwt.ValidationOptions, so the PASETO and JWT decode commands
 // take the same --validate-claims and --clock-skew flags with the same defaults
 // and the same exp and nbf boundaries. The rules differ in one respect: the JWT
-// path also rejects a future-dated iat, which PASETO has no rule for.
+// path also rejects a future-dated iat. go-paseto has a rule for that, and this
+// package deliberately does not apply it.
 type ValidationOptions struct {
 	// ValidateClaims enables validation of the time-based claims exp and nbf.
 	// When false, a token is accepted regardless of its timing claims.

@@ -170,9 +170,8 @@ func TestRSEncodeCommand_InvalidJSON(t *testing.T) {
 		t.Fatal("Expected error for invalid JSON, got nil")
 	}
 
-	// The error should indicate encoding failure
-	if !strings.Contains(err.Error(), "encoding failed") {
-		t.Logf("Expected encoding error, got: %v", err)
+	if !strings.Contains(err.Error(), "encoding failed: payload is not a valid JSON object") {
+		t.Errorf("Expected encoding error, got: %v", err)
 	}
 }
 
@@ -198,8 +197,8 @@ func TestRSEncodeCommand_NonExistentKeyFile(t *testing.T) {
 		t.Fatal("Expected error for nonexistent key file, got nil")
 	}
 
-	if !strings.Contains(err.Error(), "encoding failed") {
-		t.Logf("Expected file error, got: %v", err)
+	if !strings.Contains(err.Error(), "encoding failed: invalid key: error reading private key file") {
+		t.Errorf("Expected file error, got: %v", err)
 	}
 }
 
@@ -225,8 +224,8 @@ func TestRSEncodeCommand_InvalidPEMFile(t *testing.T) {
 		t.Fatal("Expected error for invalid PEM, got nil")
 	}
 
-	if !strings.Contains(err.Error(), "encoding failed") {
-		t.Logf("Expected PEM error, got: %v", err)
+	if !strings.Contains(err.Error(), "encoding failed: invalid key: error parsing RSA private key") {
+		t.Errorf("Expected PEM error, got: %v", err)
 	}
 }
 
@@ -253,8 +252,8 @@ func TestRSEncodeCommand_WrongKeyType(t *testing.T) {
 		t.Fatal("Expected error for wrong key type, got nil")
 	}
 
-	if !strings.Contains(err.Error(), "encoding failed") {
-		t.Logf("Expected key type error, got: %v", err)
+	if !strings.Contains(err.Error(), "encoding failed: invalid key: error parsing RSA private key") {
+		t.Errorf("Expected key type error, got: %v", err)
 	}
 }
 
@@ -280,8 +279,8 @@ func TestRSEncodeCommand_MalformedKey(t *testing.T) {
 		t.Fatal("Expected error for malformed key, got nil")
 	}
 
-	if !strings.Contains(err.Error(), "encoding failed") {
-		t.Logf("Expected parse error, got: %v", err)
+	if !strings.Contains(err.Error(), "encoding failed: invalid key: error parsing RSA private key") {
+		t.Errorf("Expected parse error, got: %v", err)
 	}
 }
 

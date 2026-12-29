@@ -38,8 +38,9 @@ PASETO is an alternative to JWT that avoids algorithm confusion attacks by
 binding each token to a specific version and purpose.
 
 Supported versions:
-  - v2, v4: Ed25519 for public tokens, XChaCha20-Poly1305 for local tokens
-  - v3:     NIST P-384 for public tokens, AES-CTR + HMAC for local tokens
+  - v2: Ed25519 for public tokens, XChaCha20-Poly1305 for local tokens
+  - v3: NIST P-384 for public tokens, AES-CTR + HMAC for local tokens
+  - v4: Ed25519 for public tokens, XChaCha20 + BLAKE2b MAC for local tokens
 
 Token purposes:
   - local:  symmetric encryption using a hex-encoded 32-byte key
@@ -84,41 +85,25 @@ never enforced, and iat is never enforced.`,
 var pasetoGenkeysCmd = &cobra.Command{
 	Use:   pasetoVerbGenkeys + " <version>",
 	Short: "Print commands to generate PASETO keys",
-	Long: `Print example OpenSSL commands to generate key pairs for PASETO public tokens.
+	Long: `Print example OpenSSL commands to generate PASETO keys.
 
-Key types by version:
+Public (asymmetric) tokens need a key pair, whose type depends on the version:
   - v2, v4: Ed25519
   - v3:     NIST P-384
 
-Local (symmetric) tokens do not need a key pair: use a hex-encoded 32-byte key,
-which "openssl rand -hex 32" produces.`,
+Local (symmetric) tokens use a hex-encoded 32-byte key instead, which the
+commands write to paseto.key.`,
 	Example: `  # Show commands for v4 key generation
   jwt-cli paseto genkeys v4
 
   # Generate the keys by running the output
-  $(jwt-cli paseto genkeys v4)`,
+  eval "$(jwt-cli paseto genkeys v4)"`,
 	ValidArgs: pasetoVersions,
 }
 
 // errUnsupportedVersion is the sentinel behind every unrecognised --version
 // report. Use errors.Is to test for it.
-//
-//nolint:revive,staticcheck // User-facing error message with proper formatting
-var errUnsupportedVersion = errors.New(`Error: unsupported PASETO version`)
-
-// errUnsupportedPasetoVersion reports an unrecognised --version value.
-func errUnsupportedPasetoVersion(version string) error {
-	//nolint:revive,staticcheck // User-facing error message with proper formatting
-	return fmt.Errorf(`%w: %q
-
-Supported versions are v2, v3 and v4.
-
-Example usage:
-  jwt-cli paseto encode local --version v4 --key-file paseto.key --payload '{"user":"alice"}'
-
-Tip: v4 is the recommended default. Use v3 only when a NIST-approved
-     algorithm (P-384) is required.`, errUnsupportedVersion, version)
-}
+var errUnsupportedVersion = errors.New("unsupported PASETO version")
 
 // newLocalCodec builds an encoder/decoder for PASETO local (symmetric) tokens.
 func newLocalCodec(version, keyHex string, opts ...paseto.Option) (paseto.EncoderDecoder, error) {
@@ -134,10 +119,10 @@ func newLocalCodec(version, keyHex string, opts ...paseto.Option) (paseto.Encode
 	case pasetoV2:
 		codec, err = paseto.NewLocalV2Encoder(keyHex, opts...)
 	default:
-		return nil, errUnsupportedPasetoVersion(version)
+		return nil, fmt.Errorf("%w: %q", errUnsupportedVersion, version)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to load key: %w", err)
+		return nil, err //nolint:wrapcheck // already an ErrInvalidKey, and the command says what failed
 	}
 	return codec, nil
 }
@@ -174,30 +159,34 @@ func newPublicCodec(version, privateKeyFile, publicKeyFile string, opts ...paset
 			codec, err = paseto.NewPublicV2EncoderFromPrivateKey(privateKeyFile, opts...)
 		}
 	default:
-		return nil, errUnsupportedPasetoVersion(version)
+		return nil, fmt.Errorf("%w: %q", errUnsupportedVersion, version)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to load key: %w", err)
+		return nil, err //nolint:wrapcheck // already an ErrInvalidKey, and the command says what failed
 	}
 	return codec, nil
 }
 
-// pasetoVersionFlag reads the --version flag, defaulting to v4 when unset.
-func pasetoVersionFlag(cmd *cobra.Command) string {
+// pasetoVersionFlag reads the --version flag, defaulting to v4 when it is empty
+// and rejecting a version that does not exist.
+func pasetoVersionFlag(cmd *cobra.Command) (string, error) {
 	version, _ := cmd.Flags().GetString(flagVersion)
 	if version == "" {
-		return pasetoV4
+		return pasetoV4, nil
 	}
-	return version
-}
-
-// checkPasetoVersion rejects an unsupported --version on its own, for commands
-// that have to report it before they read a key.
-func checkPasetoVersion(version string) error {
 	if !slices.Contains(pasetoVersions, version) {
-		return errUnsupportedPasetoVersion(version)
+		//nolint:revive,staticcheck // User-facing error message with proper formatting
+		return "", fmt.Errorf(`%w: %q
+
+Supported versions are v2, v3 and v4.
+
+Example usage:
+  %s --version v4 ...
+
+Tip: v4 is the recommended default. Use v3 only when a NIST-approved
+     algorithm (P-384) is required.`, errUnsupportedVersion, version, cmd.CommandPath())
 	}
-	return nil
+	return version, nil
 }
 
 // pasetoValidationOption reads the claims-validation flags shared by the paseto
@@ -215,14 +204,4 @@ func pasetoValidationOption(cmd *cobra.Command) (paseto.Option, error) {
 		ValidateClaims: validateClaims,
 		ClockSkew:      clockSkew,
 	}), nil
-}
-
-// newPublicDecoder builds a decoder for public tokens, honouring the claims
-// validation flags.
-func newPublicDecoder(cmd *cobra.Command, version, privateKeyFile, publicKeyFile string) (paseto.EncoderDecoder, error) {
-	validation, err := pasetoValidationOption(cmd)
-	if err != nil {
-		return nil, err
-	}
-	return newPublicCodec(version, privateKeyFile, publicKeyFile, validation)
 }
