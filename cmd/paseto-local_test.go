@@ -94,6 +94,8 @@ func TestPasetoDecodeLocalCommand_RoundTrip(t *testing.T) {
 }
 
 func TestPasetoEncodeLocalCommand_MissingKey(t *testing.T) {
+	t.Setenv(envPasetoKey, "") // an exported value would satisfy the command
+
 	cmd := createPasetoEncodeLocalCommand()
 
 	_, err := executeCommand(cmd, "--payload", validPayload)

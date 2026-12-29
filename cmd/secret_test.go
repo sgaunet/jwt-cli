@@ -2,6 +2,10 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -271,5 +275,237 @@ func TestHSSecretMutualExclusion(t *testing.T) {
 	)
 	if err == nil || !strings.Contains(err.Error(), "mutually exclusive") {
 		t.Fatalf("expected mutually exclusive error, got: %v", err)
+	}
+}
+
+// unreadableStdin stands in for a terminal nobody is typing at. A real one
+// blocks the command forever; this one fails the test instead.
+type unreadableStdin struct{ t *testing.T }
+
+func (r unreadableStdin) Read([]byte) (int, error) {
+	r.t.Helper()
+	r.t.Error("stdin was read before the other inputs were validated")
+	return 0, io.EOF
+}
+
+// TestInvalidInputReportedBeforeReadingStdin pins the order of checks: a command
+// that is going to fail for a reason unrelated to the key must say so without
+// first waiting for a key on stdin.
+func TestInvalidInputReportedBeforeReadingStdin(t *testing.T) {
+	tests := []struct {
+		name string
+		cmd  *cobra.Command
+		args []string
+		want string
+	}{
+		{
+			name: "hs256 encode without payload",
+			cmd:  newTestHS256EncodeCmd(),
+			args: []string{"--secret", "-"},
+			want: "payload is required",
+		},
+		{
+			name: "hs256 decode without token",
+			cmd:  newTestHS256DecodeCmd(),
+			args: []string{"--secret", "-"},
+			want: "token is required",
+		},
+		{
+			name: "hs256 decode with negative clock skew",
+			cmd:  newTestHS256DecodeCmd(),
+			args: []string{"--secret", "-", "--token", "a.b.c", "--clock-skew", "-5m"},
+			want: "must not be negative",
+		},
+		{
+			name: "paseto encode without payload",
+			cmd:  createPasetoEncodeLocalCommand(),
+			args: []string{"--key", "-"},
+			want: "payload is required",
+		},
+		{
+			name: "paseto encode with unsupported version",
+			cmd:  createPasetoEncodeLocalCommand(),
+			args: []string{"--key", "-", "--payload", validPayload, "--version", "v9"},
+			want: "unsupported PASETO version",
+		},
+		{
+			name: "paseto decode without token",
+			cmd:  createPasetoDecodeLocalCommand(),
+			args: []string{"--key", "-"},
+			want: "token is required",
+		},
+		{
+			name: "paseto decode with unsupported version",
+			cmd:  createPasetoDecodeLocalCommand(),
+			args: []string{"--key", "-", "--token", "v4.local.x", "--version", "v9"},
+			want: "unsupported PASETO version",
+		},
+		{
+			name: "paseto decode with negative clock skew",
+			cmd:  createPasetoDecodeLocalCommand(),
+			args: []string{"--key", "-", "--token", "v4.local.x", "--clock-skew", "-5m"},
+			want: "must not be negative",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.cmd.SetIn(unreadableStdin{t})
+
+			_, err := executeCommand(tt.cmd, tt.args...)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("expected %q error, got: %v", tt.want, err)
+			}
+		})
+	}
+}
+
+// TestHSHelpExamples checks that the help shows every way to supply the secret,
+// and that the inline one can be pasted: the previous examples were all a byte
+// or two short of the minimum and failed as weak.
+func TestHSHelpExamples(t *testing.T) {
+	inlineSecret := regexp.MustCompile(`--secret ['"]([^'"$]+)['"]`)
+
+	tests := []struct {
+		cmd      *cobra.Command
+		minBytes int
+	}{
+		{encodeHS256Cmd, 32},
+		{encodeHS384Cmd, 48},
+		{encodeHS512Cmd, 64},
+		{decodeHS256Cmd, 32},
+		{decodeHS384Cmd, 48},
+		{decodeHS512Cmd, 64},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.cmd.CommandPath(), func(t *testing.T) {
+			for _, want := range []string{"--secret-file ", "--secret -\n", envHSSecret + "="} {
+				if !strings.Contains(tt.cmd.Example, want) {
+					t.Errorf("examples should show %q", want)
+				}
+			}
+
+			matches := inlineSecret.FindAllStringSubmatch(tt.cmd.Example, -1)
+			if len(matches) == 0 {
+				t.Error("examples should show an inline secret")
+			}
+			for _, m := range matches {
+				if len(m[1]) < tt.minBytes {
+					t.Errorf("example secret %q is %d bytes, below the minimum of %d", m[1], len(m[1]), tt.minBytes)
+				}
+			}
+		})
+	}
+}
+
+// decodePasetoLocal decodes token with a fresh command instance and checks that
+// the claims came back.
+func decodePasetoLocal(t *testing.T, stdin io.Reader, args ...string) {
+	t.Helper()
+	cmd := createPasetoDecodeLocalCommand()
+	cmd.SetIn(stdin)
+	out, err := executeCommand(cmd, args...)
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if !strings.Contains(out, "John Doe") {
+		t.Errorf("expected decoded payload to contain John Doe, got: %s", out)
+	}
+}
+
+// TestPasetoKeySources round-trips a token through each way of supplying the key.
+// Each token is also decoded with --key, which proves that the source yielded
+// the expected key and not merely the same wrong one twice.
+func TestPasetoKeySources(t *testing.T) {
+	for _, version := range pasetoVersions {
+		for _, newline := range []string{"", "\n", "\r\n"} {
+			t.Run(fmt.Sprintf("%s file ending in %q", version, newline), func(t *testing.T) {
+				path := createTempFile(t, []byte(pasetoTestKey+newline))
+				token := encodePasetoLocal(t, "--version", version, "--key-file", path, "--payload", validPayload)
+
+				decodePasetoLocal(t, unreadableStdin{t}, "--version", version, "--key", pasetoTestKey, "--token", token)
+				decodePasetoLocal(t, unreadableStdin{t}, "--version", version, "--key-file", path, "--token", token)
+			})
+		}
+	}
+
+	t.Run("stdin", func(t *testing.T) {
+		cmd := createPasetoEncodeLocalCommand()
+		cmd.SetIn(strings.NewReader(pasetoTestKey + "\n"))
+		out, err := executeCommand(cmd, "--key", "-", "--payload", validPayload)
+		if err != nil {
+			t.Fatalf("encode with --key - failed: %v", err)
+		}
+		token := strings.TrimSpace(out)
+
+		decodePasetoLocal(t, unreadableStdin{t}, "--key", pasetoTestKey, "--token", token)
+		decodePasetoLocal(t, strings.NewReader(pasetoTestKey), "--key", "-", "--token", token)
+	})
+
+	t.Run("environment", func(t *testing.T) {
+		t.Setenv(envPasetoKey, pasetoTestKey)
+		token := encodePasetoLocal(t, "--payload", validPayload)
+
+		decodePasetoLocal(t, unreadableStdin{t}, "--key", pasetoTestKey, "--token", token)
+		decodePasetoLocal(t, unreadableStdin{t}, "--token", token)
+	})
+
+	t.Run("flag overrides environment", func(t *testing.T) {
+		t.Setenv(envPasetoKey, strings.Repeat("ab", 32))
+		path := createTempFile(t, []byte(pasetoTestKey))
+		token := encodePasetoLocal(t, "--key-file", path, "--payload", validPayload)
+
+		decodePasetoLocal(t, unreadableStdin{t}, "--key", pasetoTestKey, "--token", token)
+	})
+}
+
+// TestPasetoKeySourceErrors runs with a usable key in the environment throughout:
+// a flag that was given but yields nothing must fail rather than fall back to it.
+func TestPasetoKeySourceErrors(t *testing.T) {
+	t.Setenv(envPasetoKey, pasetoTestKey)
+
+	oversized := bytes.Repeat([]byte("a"), keyfile.MaxSize+1)
+	tests := []struct {
+		name  string
+		stdin string
+		args  []string
+		want  string
+	}{
+		{name: "empty --key", args: []string{"--key", ""}, want: "key is required"},
+		{name: "empty --key-file", args: []string{"--key-file", ""}, want: "key is required"},
+		{name: "empty file", args: []string{"--key-file", createTempFile(t, []byte("\n"))}, want: "key is required"},
+		{name: "empty stdin", stdin: "\n", args: []string{"--key", "-"}, want: "key is required"},
+		{name: "missing file", args: []string{"--key-file", t.TempDir() + "/none"}, want: "failed to read key file"},
+		{name: "oversized file", args: []string{"--key-file", createTempFile(t, oversized)}, want: "too large"},
+		{name: "oversized stdin", stdin: string(oversized), args: []string{"--key", "-"}, want: "failed to read key from stdin"},
+		{
+			name: "both flags",
+			args: []string{"--key", pasetoTestKey, "--key-file", createTempFile(t, []byte(pasetoTestKey))},
+			want: "--key and --key-file are mutually exclusive",
+		},
+	}
+
+	commands := []struct {
+		name  string
+		build func() *cobra.Command
+		args  []string
+	}{
+		{"encode", createPasetoEncodeLocalCommand, []string{"--payload", validPayload}},
+		{"decode", createPasetoDecodeLocalCommand, []string{"--token", "v4.local.x"}},
+	}
+
+	for _, c := range commands {
+		for _, tt := range tests {
+			t.Run(c.name+" "+tt.name, func(t *testing.T) {
+				cmd := c.build()
+				cmd.SetIn(strings.NewReader(tt.stdin))
+
+				_, err := executeCommand(cmd, slices.Concat(c.args, tt.args)...)
+				if err == nil || !strings.Contains(err.Error(), tt.want) {
+					t.Fatalf("expected %q error, got: %v", tt.want, err)
+				}
+			})
+		}
 	}
 }

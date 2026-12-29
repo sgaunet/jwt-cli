@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/sgaunet/jwt-cli/pkg/paseto"
 	"github.com/spf13/cobra"
@@ -50,7 +51,8 @@ Claims Validation:
   tokens are decoded successfully so their contents can be inspected. Pass
   --validate-claims to "paseto decode" to enforce them instead.`,
 	Example: `  # Generate a symmetric key and encode a local token
-  jwt-cli paseto encode local --key "$(openssl rand -hex 32)" --payload '{"user":"alice"}'
+  openssl rand -hex 32 > paseto.key
+  jwt-cli paseto encode local --key-file paseto.key --payload '{"user":"alice"}'
 
   # Show how to generate a key pair for public tokens
   jwt-cli paseto genkeys v4`,
@@ -112,7 +114,7 @@ func errUnsupportedPasetoVersion(version string) error {
 Supported versions are v2, v3 and v4.
 
 Example usage:
-  jwt-cli paseto encode local --version v4 --key "$(openssl rand -hex 32)" --payload '{"user":"alice"}'
+  jwt-cli paseto encode local --version v4 --key-file paseto.key --payload '{"user":"alice"}'
 
 Tip: v4 is the recommended default. Use v3 only when a NIST-approved
      algorithm (P-384) is required.`, errUnsupportedVersion, version)
@@ -189,6 +191,15 @@ func pasetoVersionFlag(cmd *cobra.Command) string {
 	return version
 }
 
+// checkPasetoVersion rejects an unsupported --version on its own, for commands
+// that have to report it before they read a key.
+func checkPasetoVersion(version string) error {
+	if !slices.Contains(pasetoVersions, version) {
+		return errUnsupportedPasetoVersion(version)
+	}
+	return nil
+}
+
 // pasetoValidationOption reads the claims-validation flags shared by the paseto
 // decode subcommands.
 //
@@ -204,16 +215,6 @@ func pasetoValidationOption(cmd *cobra.Command) (paseto.Option, error) {
 		ValidateClaims: validateClaims,
 		ClockSkew:      clockSkew,
 	}), nil
-}
-
-// newLocalDecoder builds a decoder for local tokens, honouring the claims
-// validation flags.
-func newLocalDecoder(cmd *cobra.Command, version, keyHex string) (paseto.EncoderDecoder, error) {
-	validation, err := pasetoValidationOption(cmd)
-	if err != nil {
-		return nil, err
-	}
-	return newLocalCodec(version, keyHex, validation)
 }
 
 // newPublicDecoder builds a decoder for public tokens, honouring the claims

@@ -77,15 +77,14 @@ COPY --from jwtcli /jwt-cli /usr/bin/jwt-cli
 This tool will help you encode/decode JWT and PASETO tokens.
 
 ```
-# encode
-$ jwt-cli encode hs512 --payload '{ "email": "myemail@me.com" }' --secret "myAwesomeSecret"
-eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.SE0u1AWrDTHv67PnUALZl8VQ-7rnSXBNDTCVT_Dj12FStO6hL0ak0i4imcUHpWBEh-c5oSc-H90prGQ0oZx6ng
+# encode (HS256 needs a secret of at least 32 bytes)
+$ jwt-cli encode hs256 --payload '{ "email": "myemail@me.com" }' --secret "this-secret-has-exactly-32-bytes"
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.yvuftoMXdIa_Yac2yiBfL5II4I2c8gqhQEFLVRfW89Q
 # try to decode with a wrong secret
-$ jwt-cli decode hs512 --secret "wrong secret" --token "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.SE0u1AWrDTHv67PnUALZl8VQ-7rnSXBNDTCVT_Dj12FStO6hL0ak0i4imcUHpWBEh-c5oSc-H90prGQ0oZx6ng"
-signature is invalid
+$ jwt-cli decode hs256 --secret "this-is-the-wrong-32-byte-secret" --token "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.yvuftoMXdIa_Yac2yiBfL5II4I2c8gqhQEFLVRfW89Q"
+decoding failed: invalid token: failed to parse token: token signature is invalid: signature is invalid
 # decode with the good secret
-$ jwt-cli decode hs512 --secret "myAwesomeSecret" --token "eyJhbGciOiJIUzUxMiIsInR
-5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.SE0u1AWrDTHv67PnUALZl8VQ-7rnSXBNDTCVT_Dj12FStO6hL0ak0i4imcUHpWBEh-c5oSc-H90prGQ0oZx6ng"
+$ jwt-cli decode hs256 --secret "this-secret-has-exactly-32-bytes" --token "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6Im15ZW1haWxAbWUuY29tIn0.yvuftoMXdIa_Yac2yiBfL5II4I2c8gqhQEFLVRfW89Q"
 {
   "email": "myemail@me.com"
 }
@@ -232,24 +231,43 @@ given version.
 ### Local (symmetric) tokens
 
 ```bash
-# Generate a local (symmetric) key
-$ openssl rand -hex 32
-abcd1234567890abcd1234567890abcd1234567890abcd1234567890abcd1234
+# Generate a local (symmetric) key: 32 bytes, hex-encoded
+$ openssl rand -hex 32 > paseto.key
 
 # encode PASETO local token (v4 is the default)
-$ jwt-cli paseto encode local --key "abcd...1234" --payload '{ "email": "myemail@me.com" }'
+$ jwt-cli paseto encode local --key-file paseto.key --payload '{ "email": "myemail@me.com" }'
 v4.local.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 # decode PASETO local token
-$ jwt-cli paseto decode local --key "abcd...1234" --token "v4.local.xxxxxxxx"
+$ jwt-cli paseto decode local --key-file paseto.key --token "v4.local.xxxxxxxx"
 {
   "email": "myemail@me.com"
 }
 
 # other versions via --version
-$ jwt-cli paseto encode local --version v3 --key "abcd...1234" --payload '{ "email": "myemail@me.com" }'
+$ jwt-cli paseto encode local --version v3 --key-file paseto.key --payload '{ "email": "myemail@me.com" }'
 v3.local.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
+
+#### Supplying the local key
+
+`--key "..."` has the same exposure as `--secret "..."`: the key is visible in
+`ps` and is written to your shell history. Besides `--key-file`, `encode` and
+`decode` read it from stdin or from the environment:
+
+```bash
+# From stdin
+$ printf '%s' "$KEY" | jwt-cli paseto encode local --key - --payload '{ "email": "myemail@me.com" }'
+
+# From the environment
+$ export JWT_CLI_PASETO_KEY="$KEY"
+$ jwt-cli paseto encode local --payload '{ "email": "myemail@me.com" }'
+```
+
+The rules are those of [the HMAC secret](#supplying-the-hmac-secret): the two
+flags cannot be combined, `JWT_CLI_PASETO_KEY` is read only when neither is
+given, and one trailing newline is stripped from a file or stdin. The key is
+hex-encoded whichever way it is supplied.
 
 ### Public (asymmetric) tokens
 
@@ -349,8 +367,9 @@ $ jwt-cli paseto decode local --json --key "$KEY" --token "$TOKEN"
 }
 ```
 
-`paseto genkeys` prints shell commands for you to run and ignores `--json`, as
-`genkeys` does.
+`paseto genkeys` prints shell commands for you to run. With `--json` it emits
+them under a `data` key instead, as `genkeys` does; see
+[Output and exit codes](#output-and-exit-codes).
 
 If a decoded token carries a footer — PASETO authenticates it but keeps it
 outside the claim set — it is reported alongside the claims:
