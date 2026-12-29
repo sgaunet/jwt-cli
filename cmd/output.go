@@ -167,8 +167,7 @@ func userErrorf(format string, a ...any) error {
 // own flag-parse and unknown-command errors. Errors produced by userError are
 // skipped, since their message has already been printed.
 func reportError(err error) {
-	var reported *reportedError
-	if errors.As(err, &reported) {
+	if _, ok := errors.AsType[*reportedError](err); ok {
 		return
 	}
 	output(CommandOutput{Success: false, Error: err.Error()})

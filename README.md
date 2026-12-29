@@ -158,7 +158,7 @@ $ jwt-cli decode hs256 --secret "$SECRET" --token "$TOKEN"
 
 # The same token, with validation enabled
 $ jwt-cli decode hs256 --secret "$SECRET" --token "$TOKEN" --validate-claims
-Error: decoding failed: invalid token: failed to parse token: token has invalid claims: token is expired
+Error: decoding failed: invalid token: failed to parse token: token has invalid claims: token is expired by 17468h52m10s
 ```
 
 A claim that is absent is never enforced: a token carrying none of the three

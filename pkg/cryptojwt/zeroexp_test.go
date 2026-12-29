@@ -2,7 +2,7 @@ package cryptojwt_test
 
 import (
 	"errors"
-	"strings"
+	"regexp"
 	"testing"
 	"time"
 
@@ -13,11 +13,16 @@ import (
 // zeroExpTestSecret is long enough for HS256's RFC 7518 minimum.
 const zeroExpTestSecret = "zero-exp-test-secret-key-hs256-32"
 
-// TestZeroExpiryIsExpired covers a claim that is present but read as absent.
+// expiredMessage is how golang-jwt words an expired token, ending with how long
+// ago it expired, such as "token is expired by 17h4m2s".
+var expiredMessage = regexp.MustCompile(
+	`failed to parse token: token has invalid claims: token is expired by [0-9hms]+$`)
+
+// TestZeroExpiryIsExpired pins that an exp of exactly 0 is enforced.
 //
-// golang-jwt's MapClaims returns no date at all for a numeric claim of exactly
-// 0, so a token that expired in 1970 passed ValidateClaims. PASETO rejects the
-// same payload, and both decode paths are documented to share one exp rule.
+// Before v5.4.0, golang-jwt's MapClaims read a numeric claim of 0 as absent, so
+// a token that expired in 1970 passed ValidateClaims. PASETO rejects the same
+// payload, and both decode paths are documented to share one exp rule.
 func TestZeroExpiryIsExpired(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -94,16 +99,15 @@ func TestZeroExpiryIsExpired(t *testing.T) {
 					t.Errorf("Expected %q to be wrapped, got: %v", sentinel, err)
 				}
 			}
-			const want = "failed to parse token: token has invalid claims: token is expired"
-			if !strings.HasSuffix(err.Error(), want) {
+			if !expiredMessage.MatchString(err.Error()) {
 				t.Errorf("Expected the usual expiry message, got: %v", err)
 			}
 		})
 	}
 }
 
-// TestSignatureFailureOutranksZeroExpiry pins that the check never looks at the
-// claims of a token whose signature did not verify.
+// TestSignatureFailureOutranksZeroExpiry pins that the claims of a token whose
+// signature did not verify are never reported on.
 func TestSignatureFailureOutranksZeroExpiry(t *testing.T) {
 	token, err := cryptojwt.NewHS256EncoderWithOptions(
 		[]byte(zeroExpTestSecret), false).Encode(`{"user":"alice","exp":0}`)
